@@ -6584,6 +6584,87 @@ async def check_local_connection_handler(request):
     return web.json_response({'check':check,'runtime':await asyncio.to_thread(local_ai.status)})
 
 
+@routes.get("/api/admin/settings/ai")
+@require_admin
+async def admin_ai_settings_get_handler(request):
+    """Безопасное чтение настроек провайдера и облачных моделей ИИ для новой админки (/admin#systemTool)."""
+    import config
+    def _load():
+        s = config.load_settings()
+        return {
+            "ai_search_enabled": bool(s.get("ai_search_enabled", True)),
+            "ai_provider": s.get("ai_provider", "auto"),
+            "local_normalize_enabled": bool(s.get("local_normalize_enabled", False)),
+            "gemini_model_mode": s.get("gemini_model_mode", "auto"),
+            "gemini_model": s.get("gemini_model", "gemini-3.5-flash-lite"),
+            "openai_model_mode": s.get("openai_model_mode", "auto"),
+            "openai_model": s.get("openai_model", "gpt-4o-mini"),
+            "openai_api_base": s.get("openai_api_base", ""),
+            "gemini_key_set": bool((s.get("gemini_api_key") or "").strip()),
+            "openai_key_set": bool((s.get("openai_api_key") or "").strip()),
+        }
+    return web.json_response(await asyncio.to_thread(_load))
+
+
+@routes.post("/api/admin/settings/ai")
+@require_admin
+async def admin_ai_settings_post_handler(request):
+    """Сохранение настроек провайдера и облачных моделей ИИ из новой админки (/admin#systemTool)."""
+    import config
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            return web.json_response({"error": "Неверный формат запроса"}, status=400)
+    except Exception:
+        return web.json_response({"error": "Неверный JSON"}, status=400)
+
+    def _save():
+        cur = config.load_settings()
+        provider = str(body.get("ai_provider", cur.get("ai_provider", "auto"))).strip()
+        if provider not in ("auto", "local", "gemini", "openai"):
+            raise ValueError("Неизвестный провайдер ИИ")
+        updates = {
+            "ai_search_enabled": bool(body.get("ai_search_enabled", cur.get("ai_search_enabled", True))),
+            "ai_provider": provider,
+            "local_normalize_enabled": bool(body.get("local_normalize_enabled", cur.get("local_normalize_enabled", False))),
+            "gemini_model_mode": "manual" if body.get("gemini_model_mode") == "manual" else "auto",
+            "openai_model_mode": "manual" if body.get("openai_model_mode") == "manual" else "auto",
+            "gemini_model": str(body.get("gemini_model", cur.get("gemini_model", "gemini-3.5-flash-lite"))).strip()[:150],
+            "openai_model": str(body.get("openai_model", cur.get("openai_model", "gpt-4o-mini"))).strip()[:150],
+            "openai_api_base": str(body.get("openai_api_base", cur.get("openai_api_base", ""))).strip()[:300],
+        }
+        if body.get("clear_gemini_key"):
+            updates["gemini_api_key"] = ""
+        elif isinstance(body.get("gemini_api_key"), str) and body["gemini_api_key"].strip():
+            updates["gemini_api_key"] = body["gemini_api_key"].strip()
+        if body.get("clear_openai_key"):
+            updates["openai_api_key"] = ""
+        elif isinstance(body.get("openai_api_key"), str) and body["openai_api_key"].strip():
+            updates["openai_api_key"] = body["openai_api_key"].strip()
+
+        merged = {**cur, **updates}
+        config.save_settings(merged)
+        fresh = config.load_settings()
+        return {
+            "ok": True,
+            "ai_search_enabled": bool(fresh.get("ai_search_enabled", True)),
+            "ai_provider": fresh.get("ai_provider", "auto"),
+            "local_normalize_enabled": bool(fresh.get("local_normalize_enabled", False)),
+            "gemini_model_mode": fresh.get("gemini_model_mode", "auto"),
+            "gemini_model": fresh.get("gemini_model", "gemini-3.5-flash-lite"),
+            "openai_model_mode": fresh.get("openai_model_mode", "auto"),
+            "openai_model": fresh.get("openai_model", "gpt-4o-mini"),
+            "openai_api_base": fresh.get("openai_api_base", ""),
+            "gemini_key_set": bool((fresh.get("gemini_api_key") or "").strip()),
+            "openai_key_set": bool((fresh.get("openai_api_key") or "").strip()),
+        }
+
+    try:
+        return web.json_response(await asyncio.to_thread(_save))
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+
+
 @routes.get("/api/admin/ai/local/status")
 @require_admin
 async def admin_local_ai_status_handler(request):

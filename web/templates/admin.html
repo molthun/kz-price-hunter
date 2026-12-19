@@ -622,8 +622,17 @@
       <h3>На что обратить внимание</h3>
       <p class="user-meta" id="serviceAiState" role="status"></p>
       <ol id="serviceActions" class="service-actions"></ol>
+      <div class="local-settings" style="margin:16px 0;" id="adminEventsLogsSection">
+        <h3>Журнал событий и логи</h3>
+        <p class="user-meta">Последние системные события и живой хвост логов сервиса прямо в новой админке.</p>
+        <div class="user-actions">
+          <button type="button" id="adminLoadEventsBtn">Загрузить события</button>
+          <button type="button" id="adminLoadLogsBtn">Загрузить логи</button>
+        </div>
+        <div id="adminEventsLogsState" class="state" role="status">Нажмите кнопку, чтобы загрузить последние записи.</div>
+        <pre id="adminEventsLogsOut" style="max-height:320px; overflow:auto; font-size:12px; line-height:1.4; padding:10px; border-radius:10px; background:rgba(15,23,42,.65); border:1px solid var(--border); white-space:pre-wrap; word-break:break-word;" hidden></pre>
+      </div>
       <details class="workflow-help"><summary>Как читать показатели</summary><p>«Нет данных» означает отсутствие наблюдений или ошибку чтения, а не исправность. Наличие задач в очереди само по себе не означает зависание. Счётчики доставки относятся к сохранённой очереди. Показатели локального ИИ относятся к вызовам за 24 часа; проверка подключения находится в разделе «ИИ и модели».</p></details>
-      <div class="settings-links"><a href="/monitoring">Подробный мониторинг ↗<span>История обходов, конкретные источники, журнал событий и очередь.</span></a></div>
     </section>
     <section class="card admin-panel" id="telegramTool">
       <h2>Telegram и уведомления</h2>
@@ -648,7 +657,7 @@
       <p class="user-meta">Локальная модель выбирает порядок действий по подтверждённым проблемам. Личные данные и ключи ей не передаются; настройки она не меняет.</p>
       <button type="button" id="tgExplain">Разобрать состояние</button>
       <div class="state" id="tgAiState" role="status"></div><ol id="tgActions" class="user-meta"></ol>
-      <div class="settings-links"><a href="/dashboard?tab=settings">Личные уведомления о ценах ↗<span>Пользователи сами выбирают уведомления, фильтры и наблюдения. Эти параметры не меняются вместе со сводкой.</span></a><a href="/monitoring">Мониторинг доставки ↗<span>Очередь и подробности ошибок сервиса.</span></a></div>
+      <div class="settings-links"><a href="/profile">Личные уведомления о ценах →<span>Пользователи сами выбирают уведомления, фильтры и наблюдения в личном кабинете.</span></a><a href="#monitoringTool">Состояние сервиса и доставки →<span>Очередь, события и подробности ошибок сервиса.</span></a></div>
     </section>
     <section class="card admin-panel" id="scanningTool">
       <h2>Сбор цен</h2>
@@ -695,11 +704,33 @@
         <div id="channelScheduleList" style="max-height:320px; overflow-y:auto;"></div>
       </div>
 
-      <div class="settings-links"><a href="/dashboard?tab=settings#sec-admin-scan">Категории и расширенные параметры ↗<span>Hot-категории, волны и прочие параметры пока в прежней панели.</span></a><a href="/monitoring">Мониторинг сбора ↗<span>Состояние источников и подробные ошибки.</span></a></div>
+      <div class="local-settings" style="margin-top:24px;" id="adminWavesSection">
+        <h3>Категории и волны сбора</h3>
+        <p class="user-meta">Управление ротацией подкатегорий, Hot-категориями и внеочередным обновлением акций.</p>
+        <div id="adminWavesSummary" class="state" role="status">Состояние волн ещё не загружено.</div>
+        <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin:12px 0;">
+          <label class="form-label" style="margin:0;">Режим ротации
+            <select id="adminWaveMode" style="width:auto; min-height:36px;">
+              <option value="rolling">Волновой (защита от блокировок)</option>
+              <option value="all">Все активные категории каждый раз</option>
+            </select>
+          </label>
+          <label class="form-label" style="margin:0;">Категорий за волну
+            <input id="adminWaveSize" type="number" min="1" max="10" value="2" style="width:90px; min-height:36px;">
+          </label>
+          <button type="button" id="adminWavesSaveBtn" class="main" style="min-height:36px; padding:6px 14px;">Сохранить категории и волны</button>
+          <button type="button" id="adminScanActionsNowBtn" style="min-height:36px; padding:6px 14px;">🔥 Обновить акции сейчас</button>
+          <button type="button" id="adminWavesReloadBtn" style="min-height:36px; padding:6px 14px;">Обновить</button>
+        </div>
+        <div id="adminWavesList" class="scan-shops" style="max-height:280px; overflow-y:auto;"></div>
+        <div id="adminWavesResult" class="state" role="status" style="margin-top:8px;"></div>
+      </div>
+
+      <div class="settings-links"><a href="#monitoringTool">Состояние сервиса и сбора →<span>Состояние источников, события и подробные ошибки.</span></a></div>
     </section>
     <section class="card admin-panel" id="systemTool">
       <h2>ИИ и сбор данных</h2>
-      <p>Подключение локальной модели настраивается здесь. Дополнительные модели и лимиты пока открываются в прежней панели. Сбор цен вынесен в отдельный раздел.</p>
+      <p>Подключение локальной модели, выбор провайдера и облачные модели ИИ настраиваются здесь. Сбор цен вынесен в отдельный раздел.</p>
       <section class="local-settings" aria-labelledby="localConnectionHeading">
         <h3 id="localConnectionHeading">Локальная модель</h3>
         <p>Настройте свой сервер моделей. Пустой адрес отключает локальное подключение.</p>
@@ -719,8 +750,55 @@
         <p class="user-meta">Проверка делает короткий запрос к модели и ничего не сохраняет. Сохранение меняет только подключение локальной модели.</p>
         <button type="button" id="localConnectionReload">Обновить значения</button>
       </section>
+      <section class="local-settings" style="margin-top:24px;" id="cloudAiSection" aria-labelledby="cloudAiHeading">
+        <h3 id="cloudAiHeading">Провайдер и облачные модели ИИ</h3>
+        <p class="user-meta">Выбор активного провайдера разбора запросов и резервных облачных моделей (Gemini / OpenAI). Сохранённые ключи в браузер не возвращаются.</p>
+        <form id="cloudAiForm">
+          <fieldset id="cloudAiFields" disabled>
+            <label style="display:flex; align-items:center; gap:8px; margin:8px 0; cursor:pointer;">
+              <input type="checkbox" id="cloudAiSearchEnabled" style="width:auto; min-height:auto;">
+              <strong>Включить AI-разбор поисковых запросов</strong>
+            </label>
+            <label class="form-label">Провайдер ИИ
+              <select id="cloudAiProvider">
+                <option value="auto">Авто (локальная модель → Gemini → OpenAI)</option>
+                <option value="local">Только локальная модель (Ollama)</option>
+                <option value="gemini">Только Google Gemini</option>
+                <option value="openai">Только OpenAI / совместимый сервис</option>
+              </select>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; margin:8px 0; cursor:pointer;">
+              <input type="checkbox" id="cloudAiLocalNormalize" style="width:auto; min-height:auto;">
+              <span>Нормализация ключей сопоставления локальной моделью</span>
+            </label>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-top:12px;">
+              <div>
+                <label class="form-label">Модель Gemini
+                  <select id="cloudGeminiMode"><option value="auto">Авто (gemini-3.5-flash-lite)</option><option value="manual">Указать вручную</option></select>
+                </label>
+                <input id="cloudGeminiModel" maxlength="150" placeholder="gemini-3.5-flash-lite" style="margin-top:6px;">
+                <p class="user-meta" id="cloudGeminiKeyState"></p>
+                <input id="cloudGeminiKey" type="password" autocomplete="new-password" placeholder="Новый Gemini API Key (оставьте пустым, чтобы не менять)">
+              </div>
+              <div>
+                <label class="form-label">Модель OpenAI
+                  <select id="cloudOpenAiMode"><option value="auto">Авто (gpt-4o-mini)</option><option value="manual">Указать вручную</option></select>
+                </label>
+                <input id="cloudOpenAiModel" maxlength="150" placeholder="gpt-4o-mini" style="margin-top:6px;">
+                <input id="cloudOpenAiBase" maxlength="300" placeholder="https://api.openai.com/v1 (опционально)" style="margin-top:6px;">
+                <p class="user-meta" id="cloudOpenAiKeyState"></p>
+                <input id="cloudOpenAiKey" type="password" autocomplete="new-password" placeholder="Новый OpenAI API Key (оставьте пустым, чтобы не менять)">
+              </div>
+            </div>
+            <div class="user-actions" style="margin-top:14px;">
+              <button type="submit" class="main" id="cloudAiSaveBtn">Сохранить настройки ИИ</button>
+              <button type="button" id="cloudAiReloadBtn">Обновить значения</button>
+            </div>
+          </fieldset>
+        </form>
+        <div id="cloudAiResult" class="state" role="status" style="margin-top:8px;"></div>
+      </section>
       <div class="settings-links">
-        <a href="/dashboard?tab=settings#sec-admin-ai">Модели и лимиты ИИ ↗<span>Платные провайдеры и дополнительные ограничения использования.</span></a>
         <a href="#scanningTool">Сбор цен и расписание →<span>Параметры обхода магазинов, категории и волны сбора.</span></a>
         <a href="#telegramTool">Telegram и уведомления →<span>Состояние подключения бота и служебные уведомления.</span></a>
         <a href="#monitoringTool">Состояние сервиса →<span>Очереди, ошибки, сбор данных и диагностика.</span></a>
@@ -739,12 +817,16 @@
       if(selected.id==='classificationTool'&&typeof loadClassification==='function')loadClassification();
       if(selected.id==='matchingTool'&&typeof loadMatchingPairs==='function')loadMatchingPairs();
       if(selected.id==='catalogExpansionTool'&&typeof loadExpansions==='function')loadExpansions();
-      if(selected.id==='systemTool'&&typeof loadLocalConnection==='function'&&!localConnectionLoaded)loadLocalConnection();
+      if(selected.id==='systemTool'){
+        if(typeof loadLocalConnection==='function'&&!localConnectionLoaded)loadLocalConnection();
+        if(typeof loadCloudAiSettings==='function'&&!cloudAiLoaded)loadCloudAiSettings();
+      }
       if(selected.id==='monitoringTool'&&typeof loadServiceOverview==='function'&&!serviceLoaded)loadServiceOverview();
       if(selected.id==='telegramTool'&&typeof loadTelegramSettings==='function'&&!tgLoaded)loadTelegramSettings();
       if(selected.id==='scanningTool'){
         if(typeof loadScanSettings==='function'&&!scanSettingsLoaded)loadScanSettings();
         if(typeof loadChannelSchedule==='function')loadChannelSchedule();
+        if(typeof loadAdminWaves==='function'&&!adminWavesLoaded)loadAdminWaves();
       }
     }
     addEventListener('hashchange',showAdminPanel);showAdminPanel();
@@ -2826,6 +2908,248 @@
     if (nextBtn) nextBtn.onclick = () => { matchingOffset += MATCHING_LIMIT; loadMatchingPairs(); };
     const panel = document.getElementById('matchingTool');
     if (panel && !panel.hidden) loadMatchingPairs();
+  })();
+
+  // Перенесённые из старой панели настройки: Категории/волны (#scanningTool) и Провайдер ИИ (#systemTool)
+  let adminWavesLoaded = false, adminWavesCache = null;
+  async function loadAdminWaves() {
+    const sumEl = document.getElementById('adminWavesSummary');
+    const listEl = document.getElementById('adminWavesList');
+    const resEl = document.getElementById('adminWavesResult');
+    if (!sumEl || !listEl) return;
+    sumEl.textContent = 'Загружаем категории и расписание волн…';
+    try {
+      const r = await fetch('/api/admin/categories', { cache: 'no-store' });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || data.message || 'Ошибка загрузки категорий');
+      adminWavesCache = data;
+      adminWavesLoaded = true;
+      const modeEl = document.getElementById('adminWaveMode');
+      const sizeEl = document.getElementById('adminWaveSize');
+      if (modeEl && data.wave_mode) modeEl.value = data.wave_mode;
+      if (sizeEl && data.wave_size) sizeEl.value = data.wave_size;
+      const cats = data.categories || [];
+      const enabledCnt = cats.filter(c => c.enabled !== false).length;
+      const hotCnt = cats.filter(c => c.is_hot).length;
+      sumEl.textContent = `Категорий: ${cats.length} (включено: ${enabledCnt}, Hot: ${hotCnt}) · Режим: ${data.wave_mode === 'all' ? 'все сразу' : 'волновой'}`;
+      listEl.replaceChildren();
+      cats.forEach(c => {
+        const row = document.createElement('div');
+        row.className = 'scan-shop-row';
+        row.style.justifyContent = 'space-between';
+        const left = document.createElement('label');
+        left.style.cssText = 'display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.dataset.catEnabled = c.id;
+        chk.checked = c.enabled !== false;
+        const txt = document.createElement('span');
+        txt.textContent = `${c.icon || '📦'} ${c.name}${c.products_count ? ' (' + c.products_count + ')' : ''}`;
+        left.append(chk, txt);
+
+        const right = document.createElement('label');
+        right.style.cssText = 'display:flex;align-items:center;gap:4px;margin:0;cursor:pointer;font-size:12px;';
+        const hot = document.createElement('input');
+        hot.type = 'checkbox';
+        hot.dataset.catHot = c.id;
+        hot.checked = Boolean(c.is_hot);
+        const htxt = document.createElement('span');
+        htxt.textContent = '🔥 Hot';
+        right.append(hot, htxt);
+
+        row.append(left, right);
+        listEl.append(row);
+      });
+      if (resEl) resEl.textContent = '';
+    } catch (e) {
+      sumEl.textContent = e.message || 'Не удалось загрузить категории.';
+    }
+  }
+
+  async function saveAdminWaves() {
+    if (!adminWavesCache) return;
+    const resEl = document.getElementById('adminWavesResult');
+    const btn = document.getElementById('adminWavesSaveBtn');
+    const listEl = document.getElementById('adminWavesList');
+    if (btn) btn.disabled = true;
+    if (resEl) resEl.textContent = 'Сохраняем настройки категорий и волн…';
+    const enabled_categories = {};
+    const hot_categories = [];
+    listEl.querySelectorAll('input[data-cat-enabled]').forEach(el => {
+      enabled_categories[el.dataset.catEnabled] = el.checked;
+    });
+    listEl.querySelectorAll('input[data-cat-hot]').forEach(el => {
+      if (el.checked) hot_categories.push(el.dataset.catHot);
+    });
+    const wave_mode = document.getElementById('adminWaveMode')?.value || 'rolling';
+    const wave_size = parseInt(document.getElementById('adminWaveSize')?.value, 10) || 2;
+    try {
+      const r = await fetch('/api/admin/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled_categories, hot_categories, wave_mode, wave_size }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || data.message || 'Ошибка сохранения');
+      if (resEl) resEl.textContent = 'Настройки категорий и волн сохранены.';
+      await loadAdminWaves();
+    } catch (e) {
+      if (resEl) resEl.textContent = e.message || 'Ошибка сети.';
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function triggerAdminScanActionsNow() {
+    const resEl = document.getElementById('adminWavesResult');
+    const btn = document.getElementById('adminScanActionsNowBtn');
+    if (btn) btn.disabled = true;
+    if (resEl) resEl.textContent = 'Запускаем сбор акций и распродаж…';
+    try {
+      const r = await fetch('/api/admin/scan-category', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category_id: 'actions' }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || data.message || 'Не удалось запустить сбор акций');
+      if (resEl) resEl.textContent = data.message || 'Сбор акций запущен.';
+    } catch (e) {
+      if (resEl) resEl.textContent = e.message || 'Ошибка запуска сбора.';
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  let cloudAiLoaded = false;
+  async function loadCloudAiSettings() {
+    const fields = document.getElementById('cloudAiFields');
+    const resEl = document.getElementById('cloudAiResult');
+    if (!fields) return;
+    fields.disabled = true;
+    if (resEl) resEl.textContent = 'Загружаем настройки ИИ…';
+    try {
+      const r = await fetch('/api/admin/settings/ai', { cache: 'no-store' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Не удалось загрузить настройки ИИ');
+      document.getElementById('cloudAiSearchEnabled').checked = Boolean(d.ai_search_enabled);
+      document.getElementById('cloudAiProvider').value = d.ai_provider || 'auto';
+      document.getElementById('cloudAiLocalNormalize').checked = Boolean(d.local_normalize_enabled);
+      document.getElementById('cloudGeminiMode').value = d.gemini_model_mode || 'auto';
+      document.getElementById('cloudGeminiModel').value = d.gemini_model || '';
+      document.getElementById('cloudOpenAiMode').value = d.openai_model_mode || 'auto';
+      document.getElementById('cloudOpenAiModel').value = d.openai_model || '';
+      document.getElementById('cloudOpenAiBase').value = d.openai_api_base || '';
+      document.getElementById('cloudGeminiKey').value = '';
+      document.getElementById('cloudOpenAiKey').value = '';
+      document.getElementById('cloudGeminiKeyState').textContent = d.gemini_key_set ? 'Ключ Gemini: сохранён на сервере.' : 'Ключ Gemini: не задан.';
+      document.getElementById('cloudOpenAiKeyState').textContent = d.openai_key_set ? 'Ключ OpenAI: сохранён на сервере.' : 'Ключ OpenAI: не задан.';
+      cloudAiLoaded = true;
+      if (resEl) resEl.textContent = 'Настройки ИИ загружены.';
+    } catch (e) {
+      if (resEl) resEl.textContent = e.message || 'Ошибка загрузки настроек ИИ.';
+    } finally {
+      fields.disabled = false;
+    }
+  }
+
+  (function wireMigratedAdminControls() {
+    const wSave = document.getElementById('adminWavesSaveBtn');
+    const wReload = document.getElementById('adminWavesReloadBtn');
+    const wAct = document.getElementById('adminScanActionsNowBtn');
+    if (wSave) wSave.onclick = saveAdminWaves;
+    if (wReload) wReload.onclick = loadAdminWaves;
+    if (wAct) wAct.onclick = triggerAdminScanActionsNow;
+
+    const cForm = document.getElementById('cloudAiForm');
+    const cReload = document.getElementById('cloudAiReloadBtn');
+    if (cReload) cReload.onclick = loadCloudAiSettings;
+    if (cForm) {
+      cForm.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const fields = document.getElementById('cloudAiFields');
+        const resEl = document.getElementById('cloudAiResult');
+        fields.disabled = true;
+        if (resEl) resEl.textContent = 'Сохраняем настройки ИИ…';
+        try {
+          const payload = {
+            ai_search_enabled: document.getElementById('cloudAiSearchEnabled').checked,
+            ai_provider: document.getElementById('cloudAiProvider').value,
+            local_normalize_enabled: document.getElementById('cloudAiLocalNormalize').checked,
+            gemini_model_mode: document.getElementById('cloudGeminiMode').value,
+            gemini_model: document.getElementById('cloudGeminiModel').value.trim(),
+            openai_model_mode: document.getElementById('cloudOpenAiMode').value,
+            openai_model: document.getElementById('cloudOpenAiModel').value.trim(),
+            openai_api_base: document.getElementById('cloudOpenAiBase').value.trim(),
+          };
+          const gk = document.getElementById('cloudGeminiKey').value.trim();
+          const ok = document.getElementById('cloudOpenAiKey').value.trim();
+          if (gk) payload.gemini_api_key = gk;
+          if (ok) payload.openai_api_key = ok;
+          const r = await fetch('/api/admin/settings/ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || 'Не удалось сохранить настройки ИИ');
+          document.getElementById('cloudGeminiKey').value = '';
+          document.getElementById('cloudOpenAiKey').value = '';
+          document.getElementById('cloudGeminiKeyState').textContent = d.gemini_key_set ? 'Ключ Gemini: сохранён на сервере.' : 'Ключ Gemini: не задан.';
+          document.getElementById('cloudOpenAiKeyState').textContent = d.openai_key_set ? 'Ключ OpenAI: сохранён на сервере.' : 'Ключ OpenAI: не задан.';
+          if (resEl) resEl.textContent = 'Настройки ИИ сохранены.';
+        } catch (e) {
+          if (resEl) resEl.textContent = e.message || 'Ошибка сохранения настроек ИИ.';
+        } finally {
+          fields.disabled = false;
+        }
+      });
+    }
+    const scanPanel = document.getElementById('scanningTool');
+    if (scanPanel && !scanPanel.hidden) loadAdminWaves();
+    const sysPanel = document.getElementById('systemTool');
+    if (sysPanel && !sysPanel.hidden) loadCloudAiSettings();
+
+    const evBtn = document.getElementById('adminLoadEventsBtn');
+    const lgBtn = document.getElementById('adminLoadLogsBtn');
+    const evState = document.getElementById('adminEventsLogsState');
+    const evOut = document.getElementById('adminEventsLogsOut');
+    if (evBtn) evBtn.onclick = async () => {
+      if (evState) evState.textContent = 'Загружаем последние события…';
+      try {
+        const r = await fetch('/api/admin/monitoring/events?limit=40', { cache: 'no-store' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'Ошибка загрузки событий');
+        const rows = d.events || d.items || [];
+        if (evOut) {
+          evOut.hidden = false;
+          evOut.textContent = rows.length
+            ? rows.map(e => `[${e.created_at || e.ts || ''}] [${e.severity || e.level || 'info'}] ${e.component || ''} ${e.event_type || ''}: ${e.message || ''}`).join('\n')
+            : 'Событий пока нет.';
+        }
+        if (evState) evState.textContent = `Загружено событий: ${rows.length}.`;
+      } catch (e) {
+        if (evState) evState.textContent = e.message || 'Ошибка загрузки событий.';
+      }
+    };
+    if (lgBtn) lgBtn.onclick = async () => {
+      if (evState) evState.textContent = 'Загружаем последние строки лога…';
+      try {
+        const r = await fetch('/api/logs', { cache: 'no-store' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'Ошибка загрузки логов');
+        const lines = Array.isArray(d) ? d : (d.logs || d.lines || []);
+        if (evOut) {
+          evOut.hidden = false;
+          evOut.textContent = lines.length
+            ? lines.slice(-120).map(x => typeof x === 'string' ? x : `[${x.time || x.ts || ''}] ${x.level || ''} ${x.message || x.msg || JSON.stringify(x)}`).join('\n')
+            : 'Лог пуст.';
+        }
+        if (evState) evState.textContent = `Показано строк лога: ${Math.min(lines.length, 120)}.`;
+      } catch (e) {
+        if (evState) evState.textContent = e.message || 'Ошибка загрузки логов.';
+      }
+    };
   })();
 </script>
 </body>

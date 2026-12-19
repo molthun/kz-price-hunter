@@ -1,5 +1,12 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.72.0: Перенос всех оставшихся настроек из старого `/dashboard` и `/monitoring` в новый интерфейс (`/admin`, `/profile`)
+
+- `web/templates/search_first.html`: ссылка входа в форме наблюдения переведена с `/dashboard` на `/profile`.
+- `web/server.py`: добавлены `GET/POST /api/admin/settings/ai` (`@require_admin`) с безопасной маскировкой ключей провайдеров ИИ.
+- `web/templates/admin.html`: перенесены «Категории и волны сбора» в `#scanningTool`, «Провайдер и облачные модели ИИ» в `#systemTool`, встроенный просмотр журнала событий и логов в `#monitoringTool`; убраны все ссылки на `/dashboard` и `/monitoring`.
+- `tests/admin/test_legacy_ui_migration.py`, `docs/AGENT_HANDOFF.md`, `docs/DEVELOPMENT_PLAN.md`: добавлены тесты и актуализирована документация.
+
 ## 28.11.2026 — 6.71.3: Строгая привязка пина витринного предложения по фактическому `channel_id` / `offer_id` (приёмка Codex MM-11)
 
 - `domain/channel_sync.py`: `_lookup_pinned_offer_product()` проверяет `offer_product_pins` строго по точному `offer_id = showcase_offer_id(channel_id, external_sku, url)` (без глобального fallback по SKU/URL/типу канала); `sync_channel_showcase()` передаёт `channel_id=ch_id` в `match_or_create_canonical_product()`.
