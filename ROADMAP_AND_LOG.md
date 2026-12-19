@@ -1,5 +1,10 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.75.2: Починка скрапера ITMag (`article.pc[data-ga4-item]`) и пустых категорий Эврики (`0 товаров`)
+
+- `scrapers/itmag.py`: парсинг обновлённых карточек `<article class="pc" data-ga4-item>` (с сохранением fallback на `SchemaListingScraper`).
+- `scrapers/evrika.py`: явно объявленный счётчик `0 товаров` на первой странице трактуется как подтверждённый пустой раздел (`complete=True`).
+
 ## 20.12.2026 — 6.75.1: Переключение SearXNG и `product_verify.py` на рабочий пул `brave,bing`
 
 - `product_verify.py`: `DEFAULT_ENGINES` изменён с `duckduckgo,startpage,mojeek` на `brave,bing`; в `/etc/searxng/settings.yml` включены `brave` и `bing`, отключён `duckduckgo` (CAPTCHA).

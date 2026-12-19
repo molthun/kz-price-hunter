@@ -66,6 +66,8 @@ class EvrikaScraper(PagedScraper):
         soup = make_soup(r.text or "")
         cards = soup.select(".productCard-ui")
         if not cards:
+            if page_num == 1 and self._declared_total(soup) == 0:
+                return ScanResult([], complete=True)
             raise UnconfirmedEnd("Не найдены карточки: конец выдачи не подтвержден")
 
         products: List[Dict[str, Any]] = []
@@ -165,6 +167,8 @@ class EvrikaScraper(PagedScraper):
         total = self._declared_total(soup)
         if page_num == 1:
             self._declared.pop(category_url, None)
+            if total == 0:
+                return True
         if total is not None and total > 0:
             self._declared[category_url] = total
         total = self._declared.get(category_url)
