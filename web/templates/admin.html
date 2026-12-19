@@ -336,7 +336,7 @@
 <body>
   <main>
     <a class="back" href="/">‹ На сайт</a>
-    <h1>Управление сервисом</h1>
+    <h1>Управление сервисом <span id="adminVersionBadge" style="font-size:.8rem;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--border);color:#94a3b8;vertical-align:middle;">v…</span></h1>
     <p class="admin-intro">Выберите задачу. Проверка товаров, магазины и доступ находятся в отдельных разделах.</p>
     <div class="admin-layout">
       <nav class="admin-nav" aria-label="Разделы управления">
@@ -351,6 +351,7 @@
         <a href="#scanningTool">Сбор цен</a>
         <a href="#telegramTool">Telegram и уведомления</a>
         <a href="#monitoringTool">Состояние сервиса</a>
+        <a href="#logsTool">Логи (Live)</a>
       </nav>
       <div class="admin-content">
     <section class="card admin-panel" id="classificationTool">
@@ -623,30 +624,46 @@
       <p class="user-meta" id="serviceAiState" role="status"></p>
       <ol id="serviceActions" class="service-actions"></ol>
       <div class="local-settings" style="margin:16px 0;" id="adminShopsMonitorSection">
-        <h3>Магазины и источники</h3>
-        <p class="user-meta">Подробный статус всех подключённых магазинов (как в прежнем /monitoring) с возможностью точечного запуска сканирования.</p>
-        <div class="user-actions">
-          <button type="button" id="adminLoadShopsMonitorBtn">Загрузить таблицу магазинов</button>
-          <button type="button" id="adminLoadIncidentsBtn">Инциденты и обращения</button>
-          <button type="button" id="adminLoadBackupsBtn">Бэкапы БД</button>
-          <button type="button" id="adminLoadSearchQualityBtn">Качество поиска (SSR)</button>
-          <button type="button" id="adminLoadDiscoveryBtn">Discovery</button>
+        <h3>Магазины, инциденты и диагностика</h3>
+        <p class="user-meta">Подробные срезы из мониторинга в удобном виде. Живые логи и события вынесены в отдельный раздел «Логи (Live)».</p>
+        <div class="user-actions" style="flex-wrap:wrap; align-items:center;">
+          <button type="button" id="adminLoadShopsMonitorBtn">🏪 Магазины</button>
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;margin:0;cursor:pointer;"><input type="checkbox" id="adminShopsOnlyIssues" style="width:auto;min-height:auto;">Только проблемные</label>
+          <button type="button" id="adminLoadIncidentsBtn">⚠️ Инциденты</button>
+          <button type="button" id="adminLoadBackupsBtn">💾 Бэкапы БД</button>
+          <button type="button" id="adminLoadSearchQualityBtn">🔎 Качество поиска</button>
+          <button type="button" id="adminLoadDiscoveryBtn">🧭 Discovery</button>
         </div>
         <div id="adminMonitorExtraState" class="state" role="status">Выберите нужный срез выше.</div>
-        <div id="adminMonitorExtraOut" style="max-height:360px; overflow:auto; margin-top:8px;"></div>
+        <div id="adminMonitorExtraOut" style="max-height:420px; overflow:auto; margin-top:8px;"></div>
       </div>
-      <div class="local-settings" style="margin:16px 0;" id="adminEventsLogsSection">
-        <h3>Журнал событий и логи</h3>
-        <p class="user-meta">Последние системные события и живой хвост логов сервиса прямо в новой админке.</p>
-        <div class="user-actions">
-          <button type="button" id="adminLoadEventsBtn">Загрузить события</button>
-          <button type="button" id="adminLoadLogsBtn">Загрузить логи</button>
-          <a href="/api/logs/export" class="btn-link" style="display:inline-flex;align-items:center;padding:6px 12px;border:1px solid var(--border);border-radius:10px;text-decoration:none;">📥 Экспорт логов</a>
-          <button type="button" id="adminClearLogsBtn">🧹 Очистить логи</button>
-        </div>
-        <div id="adminEventsLogsState" class="state" role="status">Нажмите кнопку, чтобы загрузить последние записи.</div>
-        <pre id="adminEventsLogsOut" style="max-height:320px; overflow:auto; font-size:12px; line-height:1.4; padding:10px; border-radius:10px; background:rgba(15,23,42,.65); border:1px solid var(--border); white-space:pre-wrap; word-break:break-word;" hidden></pre>
+      <div class="settings-links"><a href="#logsTool">Логи (Live) и журнал событий →<span>Онлайн-поток логов с автообновлением, поиском, экспортом и системными событиями.</span></a></div>
+    </section>
+    <section class="card admin-panel" id="logsTool">
+      <h2>Логи (Live) и события</h2>
+      <p class="user-meta">Живой поток логов сервера в реальном времени (как в прежнем интерфейсе) и журнал системных событий.</p>
+      <div class="user-actions" style="flex-wrap:wrap; align-items:center;">
+        <button type="button" id="adminLoadLogsBtn" class="main">🔄 Обновить логи</button>
+        <button type="button" id="adminLoadEventsBtn">📋 Системные события</button>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;margin:0;cursor:pointer;">
+          <input type="checkbox" id="liveLogsAutoRefresh" checked style="width:auto;min-height:auto;">
+          <span>Автообновление (3 сек)</span>
+        </label>
+        <a href="/api/logs/export" style="display:inline-flex;align-items:center;padding:8px 14px;border:1px solid var(--border);border-radius:10px;text-decoration:none;">📥 Экспорт</a>
+        <button type="button" id="adminClearLogsBtn">🧹 Очистить</button>
       </div>
+      <div style="display:flex; flex-wrap:wrap; gap:10px; margin:10px 0;">
+        <input type="search" id="liveLogsSearch" placeholder="Фильтр по тексту (например: AutoScan, ERROR, kaspi)…" style="flex:1; min-width:200px;">
+        <select id="liveLogsLevel" style="width:auto; min-width:130px;">
+          <option value="ALL">Все уровни</option>
+          <option value="ERROR">Только ошибки</option>
+          <option value="WARN">Предупреждения</option>
+          <option value="INFO">INFO</option>
+        </select>
+      </div>
+      <div id="adminEventsLogsState" class="state" role="status">Открыто: живые логи.</div>
+      <div id="adminEventsLogsOut" style="max-height:520px; overflow:auto; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.45; padding:12px; border-radius:12px; background:rgba(15,23,42,.8); border:1px solid var(--border);"></div>
+    </section>
       <details class="workflow-help"><summary>Как читать показатели</summary><p>«Нет данных» означает отсутствие наблюдений или ошибку чтения, а не исправность. Наличие задач в очереди само по себе не означает зависание. Счётчики доставки относятся к сохранённой очереди. Показатели локального ИИ относятся к вызовам за 24 часа; проверка подключения находится в разделе «ИИ и модели».</p></details>
     </section>
     <section class="card admin-panel" id="telegramTool">
@@ -852,6 +869,11 @@
         if(typeof loadCloudAiSettings==='function'&&!cloudAiLoaded)loadCloudAiSettings();
       }
       if(selected.id==='monitoringTool'&&typeof loadServiceOverview==='function'&&!serviceLoaded)loadServiceOverview();
+      if(selected.id==='logsTool'){
+        if(typeof startAdminLiveLogs==='function')startAdminLiveLogs();
+      }else if(typeof stopAdminLiveLogs==='function'){
+        stopAdminLiveLogs();
+      }
       if(selected.id==='telegramTool'&&typeof loadTelegramSettings==='function'&&!tgLoaded)loadTelegramSettings();
       if(selected.id==='scanningTool'){
         if(typeof loadScanSettings==='function'&&!scanSettingsLoaded)loadScanSettings();
@@ -2941,6 +2963,13 @@
   })();
 
   // Перенесённые из старой панели настройки: Категории/волны (#scanningTool) и Провайдер ИИ (#systemTool)
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  fetch('/api/version', { cache: 'no-store' }).then(r => r.json()).then(v => {
+    const b = document.getElementById('adminVersionBadge');
+    if (b && v && v.version) b.textContent = 'v' + v.version;
+  }).catch(() => {});
   let adminWavesLoaded = false, adminWavesCache = null;
   async function loadAdminWaves() {
     const sumEl = document.getElementById('adminWavesSummary');
@@ -3144,40 +3173,107 @@
     const lgBtn = document.getElementById('adminLoadLogsBtn');
     const evState = document.getElementById('adminEventsLogsState');
     const evOut = document.getElementById('adminEventsLogsOut');
-    if (evBtn) evBtn.onclick = async () => {
-      if (evState) evState.textContent = 'Загружаем последние события…';
-      try {
-        const r = await fetch('/api/admin/monitoring/events?limit=40', { cache: 'no-store' });
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error || 'Ошибка загрузки событий');
-        const rows = d.events || d.items || [];
-        if (evOut) {
-          evOut.hidden = false;
-          evOut.textContent = rows.length
-            ? rows.map(e => `[${e.created_at || e.ts || ''}] [${e.severity || e.level || 'info'}] ${e.component || ''} ${e.event_type || ''}: ${e.message || ''}`).join('\n')
-            : 'Событий пока нет.';
-        }
-        if (evState) evState.textContent = `Загружено событий: ${rows.length}.`;
-      } catch (e) {
-        if (evState) evState.textContent = e.message || 'Ошибка загрузки событий.';
+    const logsSearchEl = document.getElementById('liveLogsSearch');
+    const logsLevelEl = document.getElementById('liveLogsLevel');
+    const logsAutoEl = document.getElementById('liveLogsAutoRefresh');
+    let liveLogsTimer = null, lastLogsRaw = [], logsViewMode = 'logs';
+
+    function renderLiveLogsView() {
+      if (!evOut) return;
+      const q = (logsSearchEl?.value || '').trim().toLowerCase();
+      const lvl = logsLevelEl?.value || 'ALL';
+      const filtered = lastLogsRaw.filter(line => {
+        const up = line.toUpperCase();
+        if (lvl === 'ERROR' && !(up.includes('ERROR') || up.includes('TRACEBACK') || up.includes('EXCEPTION') || up.includes('ОШИБКА'))) return false;
+        if (lvl === 'WARN' && !(up.includes('WARN') || up.includes('⚠️'))) return false;
+        if (lvl === 'INFO' && (up.includes('ERROR') || up.includes('WARN'))) return false;
+        if (q && !line.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      evOut.replaceChildren();
+      if (!filtered.length) {
+        const empty = document.createElement('div');
+        empty.style.color = '#94a3b8';
+        empty.textContent = 'Нет записей по текущему фильтру.';
+        evOut.append(empty);
+      } else {
+        filtered.slice(-200).forEach(line => {
+          const div = document.createElement('div');
+          div.style.cssText = 'padding:2px 0;border-bottom:1px solid rgba(148,163,184,.08);white-space:pre-wrap;word-break:break-word;';
+          const up = line.toUpperCase();
+          if (up.includes('ERROR') || up.includes('EXCEPTION') || up.includes('ОШИБКА')) div.style.color = '#fca5a5';
+          else if (up.includes('WARN') || up.includes('⚠️')) div.style.color = '#fcd34d';
+          else div.style.color = '#e2e8f0';
+          div.textContent = line;
+          evOut.append(div);
+        });
+        evOut.scrollTop = evOut.scrollHeight;
       }
-    };
-    if (lgBtn) lgBtn.onclick = async () => {
-      if (evState) evState.textContent = 'Загружаем последние строки лога…';
+      if (evState) evState.textContent = `Живые логи: показано ${Math.min(filtered.length, 200)} из ${lastLogsRaw.length} строк · обновлено ${new Date().toLocaleTimeString('ru-RU')}`;
+    }
+
+    async function fetchAdminLiveLogs() {
+      logsViewMode = 'logs';
       try {
         const r = await fetch('/api/logs', { cache: 'no-store' });
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || 'Ошибка загрузки логов');
-        const lines = Array.isArray(d) ? d : (d.logs || d.lines || []);
-        if (evOut) {
-          evOut.hidden = false;
-          evOut.textContent = lines.length
-            ? lines.slice(-120).map(x => typeof x === 'string' ? x : `[${x.time || x.ts || ''}] ${x.level || ''} ${x.message || x.msg || JSON.stringify(x)}`).join('\n')
-            : 'Лог пуст.';
-        }
-        if (evState) evState.textContent = `Показано строк лога: ${Math.min(lines.length, 120)}.`;
+        const arr = Array.isArray(d) ? d : (d.logs || d.lines || []);
+        lastLogsRaw = arr.map(x => typeof x === 'string' ? x : `[${x.time || x.ts || ''}] ${x.level || ''} ${x.message || x.msg || ''}`.trim());
+        renderLiveLogsView();
       } catch (e) {
         if (evState) evState.textContent = e.message || 'Ошибка загрузки логов.';
+      }
+    }
+
+    window.startAdminLiveLogs = function() {
+      fetchAdminLiveLogs();
+      if (liveLogsTimer) clearInterval(liveLogsTimer);
+      liveLogsTimer = setInterval(() => {
+        const panel = document.getElementById('logsTool');
+        if (panel && !panel.hidden && logsViewMode === 'logs' && (!logsAutoEl || logsAutoEl.checked)) {
+          fetchAdminLiveLogs();
+        }
+      }, 3000);
+    };
+    window.stopAdminLiveLogs = function() {
+      if (liveLogsTimer) { clearInterval(liveLogsTimer); liveLogsTimer = null; }
+    };
+
+    if (lgBtn) lgBtn.onclick = fetchAdminLiveLogs;
+    if (logsSearchEl) logsSearchEl.addEventListener('input', () => { if (logsViewMode === 'logs') renderLiveLogsView(); });
+    if (logsLevelEl) logsLevelEl.addEventListener('change', () => { if (logsViewMode === 'logs') renderLiveLogsView(); });
+
+    if (evBtn) evBtn.onclick = async () => {
+      logsViewMode = 'events';
+      if (evState) evState.textContent = 'Загружаем системные события…';
+      try {
+        const r = await fetch('/api/admin/monitoring/events?limit=50', { cache: 'no-store' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'Ошибка загрузки событий');
+        const rows = d.events || d.items || [];
+        evOut.replaceChildren();
+        if (!rows.length) {
+          evOut.textContent = 'Системных событий пока нет.';
+        } else {
+          rows.forEach(e => {
+            const card = document.createElement('div');
+            card.style.cssText = 'padding:8px 10px;margin-bottom:6px;border-radius:8px;background:rgba(30,41,59,.7);border:1px solid rgba(148,163,184,.18);font-family:inherit;';
+            const sev = String(e.severity || e.level || 'info').toUpperCase();
+            const color = sev.includes('ERR') || sev.includes('CRIT') ? '#fca5a5' : (sev.includes('WARN') ? '#fcd34d' : '#6ee7b7');
+            const head = document.createElement('div');
+            head.style.cssText = 'display:flex;justify-content:space-between;gap:8px;font-size:11px;margin-bottom:4px;';
+            head.innerHTML = `<strong style="color:${color}">${sev} · ${escapeHtml(e.component || 'system')}</strong><span style="color:#94a3b8">${escapeHtml(e.created_at || e.ts || '')}</span>`;
+            const body = document.createElement('div');
+            body.style.color = '#e2e8f0';
+            body.textContent = `${e.event_type ? e.event_type + ': ' : ''}${e.message || ''}`;
+            card.append(head, body);
+            evOut.append(card);
+          });
+        }
+        if (evState) evState.textContent = `Системные события: ${rows.length} записей.`;
+      } catch (e) {
+        if (evState) evState.textContent = e.message || 'Ошибка загрузки событий.';
       }
     };
 
@@ -3188,12 +3284,15 @@
       try {
         const r = await fetch('/api/logs/clear', { method: 'POST' });
         if (!r.ok) throw new Error('Не удалось очистить логи');
-        if (evOut) { evOut.textContent = ''; evOut.hidden = true; }
+        lastLogsRaw = [];
+        if (evOut) evOut.replaceChildren();
         if (evState) evState.textContent = 'Буфер логов очищен.';
       } catch (e) {
         if (evState) evState.textContent = e.message || 'Ошибка очистки логов.';
       }
     };
+    const logsPanel = document.getElementById('logsTool');
+    if (logsPanel && !logsPanel.hidden) window.startAdminLiveLogs();
 
     // Ручной скан, Shop.kz YML, Freshness reap, Сброс каталога (#scanningTool)
     const msRes = document.getElementById('adminManualScanResult');
@@ -3267,56 +3366,106 @@
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || 'Не удалось загрузить статистику ИИ');
         if (aiExtraOut) {
-          const pre = document.createElement('pre');
-          pre.style.cssText = 'max-height:220px;overflow:auto;padding:8px;border-radius:8px;background:rgba(15,23,42,.5);white-space:pre-wrap;';
-          pre.textContent = JSON.stringify(d, null, 2);
-          aiExtraOut.replaceChildren(pre);
+          const t = d.totals || d.summary || d;
+          const byProv = d.by_provider || d.providers || [];
+          const grid = document.createElement('div');
+          grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:6px;';
+          [
+            ['Вызовов', t.calls ?? t.total_calls ?? t.requests ?? 0],
+            ['Токенов', t.total_tokens ?? ((t.input_tokens || 0) + (t.output_tokens || 0))],
+            ['Ошибок', t.errors ?? 0],
+            ['Стоимость ($)', t.cost_usd != null ? Number(t.cost_usd).toFixed(4) : '—'],
+          ].forEach(([k, v]) => {
+            const c = document.createElement('div');
+            c.style.cssText = 'padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:rgba(15,23,42,.45);';
+            c.innerHTML = `<div style="font-size:11px;color:#94a3b8">${escapeHtml(k)}</div><div style="font-size:15px;font-weight:700">${escapeHtml(String(v))}</div>`;
+            grid.append(c);
+          });
+          aiExtraOut.replaceChildren(grid);
+          if (Array.isArray(byProv) && byProv.length) {
+            const list = document.createElement('div');
+            list.style.cssText = 'margin-top:8px;display:grid;gap:4px;';
+            byProv.forEach(p => {
+              const row = document.createElement('div');
+              row.style.cssText = 'font-size:12px;padding:6px 8px;border-radius:8px;border:1px solid var(--border);';
+              row.textContent = `${p.provider || p.model || 'ИИ'}: вызовов ${p.calls ?? p.count ?? 0}, токенов ${p.total_tokens ?? 0}`;
+              list.append(row);
+            });
+            aiExtraOut.append(list);
+          }
         }
       } catch (e) { if (aiExtraOut) aiExtraOut.textContent = e.message || 'Ошибка.'; }
     };
 
-    // Подробный мониторинг в #monitoringTool (магазины, инциденты, бэкапы, качество поиска, Discovery)
+    // Подробный мониторинг в #monitoringTool — карточки и таблицы (без сырого JSON)
     const monState = document.getElementById('adminMonitorExtraState');
     const monOut = document.getElementById('adminMonitorExtraOut');
-    function renderMonitorJson(title, obj) {
-      const pre = document.createElement('pre');
-      pre.style.cssText = 'font-size:12px;line-height:1.4;padding:10px;border-radius:10px;background:rgba(15,23,42,.65);border:1px solid var(--border);white-space:pre-wrap;word-break:break-word;';
-      pre.textContent = JSON.stringify(obj, null, 2);
-      if (monOut) monOut.replaceChildren(pre);
-      if (monState) monState.textContent = title;
+    const onlyIssuesChk = document.getElementById('adminShopsOnlyIssues');
+    function makeKpiGrid(pairs) {
+      const g = document.createElement('div');
+      g.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-bottom:10px;';
+      pairs.forEach(([label, val, color]) => {
+        const box = document.createElement('div');
+        box.style.cssText = 'padding:10px;border-radius:10px;border:1px solid var(--border);background:rgba(15,23,42,.45);';
+        box.innerHTML = `<div style="font-size:11px;color:#94a3b8">${escapeHtml(label)}</div><div style="font-size:16px;font-weight:700;${color ? 'color:' + color : ''}">${escapeHtml(String(val))}</div>`;
+        g.append(box);
+      });
+      return g;
     }
     const btnShopsMon = document.getElementById('adminLoadShopsMonitorBtn');
-    if (btnShopsMon) btnShopsMon.onclick = async () => {
+    async function loadShopsMonitorTable() {
       if (monState) monState.textContent = 'Загружаем таблицу магазинов…';
       try {
         const r = await fetch('/api/admin/monitoring', { cache: 'no-store' });
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || 'Ошибка загрузки мониторинга');
-        const shops = d.shops || [];
+        const allShops = d.shops || [];
+        const onlyBad = Boolean(onlyIssuesChk && onlyIssuesChk.checked);
+        const shops = onlyBad ? allShops.filter(s => {
+          const st = String(s.status || s.completeness || '').toLowerCase();
+          return st && !['ok', 'complete', 'healthy'].includes(st);
+        }) : allShops;
+        const okCnt = allShops.filter(s => ['ok', 'complete', 'healthy'].includes(String(s.status || s.completeness || '').toLowerCase())).length;
         const wrap = document.createElement('div');
-        wrap.style.cssText = 'display:grid;gap:6px;';
+        wrap.append(makeKpiGrid([
+          ['Всего магазинов', allShops.length],
+          ['В норме', okCnt, '#6ee7b7'],
+          ['Требуют внимания', allShops.length - okCnt, (allShops.length - okCnt) > 0 ? '#fcd34d' : '#6ee7b7'],
+        ]));
+        const list = document.createElement('div');
+        list.style.cssText = 'display:grid;gap:6px;';
         shops.forEach(s => {
+          const st = String(s.status || s.completeness || '—');
+          const stl = st.toLowerCase();
+          const pillColor = ['ok', 'complete', 'healthy'].includes(stl) ? '#6ee7b7' : (['failed', 'error', 'down'].includes(stl) ? '#fca5a5' : '#fcd34d');
           const row = document.createElement('div');
           row.className = 'scan-shop-row';
-          row.style.cssText = 'justify-content:space-between;padding:8px 10px;border:1px solid var(--border);border-radius:10px;';
-          const info = document.createElement('span');
-          info.textContent = `${s.name || s.key}: ${s.status || s.completeness || '—'} · товаров: ${s.products_count ?? s.items_found ?? 0}`;
+          row.style.cssText = 'justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;';
+          const left = document.createElement('div');
+          left.style.minWidth = '0';
+          const reason = s.incomplete_reason || s.last_error || '';
+          left.innerHTML = `<div style="font-weight:600">${escapeHtml(s.name || s.key)} <span style="font-size:11px;color:${pillColor};margin-left:6px;">● ${escapeHtml(st)}</span></div>`
+            + `<div style="font-size:11px;color:#94a3b8">Товаров: ${escapeHtml(String(s.products_count ?? s.items_found ?? 0))}${s.last_scan_at ? ' · ' + escapeHtml(s.last_scan_at) : ''}${reason ? ' · ' + escapeHtml(String(reason).slice(0, 90)) : ''}</div>`;
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.textContent = '▶ Скан';
-          btn.style.cssText = 'min-height:28px;padding:2px 10px;font-size:12px;';
+          btn.style.cssText = 'min-height:28px;padding:2px 10px;font-size:12px;flex-shrink:0;';
           btn.onclick = async () => {
             btn.disabled = true;
             await fetch('/api/scan/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shops: [s.key || s.name] }) });
             btn.textContent = '✓ Запущен';
           };
-          row.append(info, btn);
-          wrap.append(row);
+          row.append(left, btn);
+          list.append(row);
         });
+        wrap.append(list);
         if (monOut) monOut.replaceChildren(wrap);
-        if (monState) monState.textContent = `Загружено магазинов: ${shops.length}.`;
+        if (monState) monState.textContent = `Показано магазинов: ${shops.length} из ${allShops.length}.`;
       } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
-    };
+    }
+    if (btnShopsMon) btnShopsMon.onclick = loadShopsMonitorTable;
+    if (onlyIssuesChk) onlyIssuesChk.onchange = loadShopsMonitorTable;
+
     const btnInc = document.getElementById('adminLoadIncidentsBtn');
     if (btnInc) btnInc.onclick = async () => {
       if (monState) monState.textContent = 'Загружаем инциденты и обращения…';
@@ -3325,34 +3474,101 @@
           fetch('/api/admin/monitoring/incidents', { cache: 'no-store' }),
           fetch('/api/admin/monitoring/notices', { cache: 'no-store' }),
         ]);
-        renderMonitorJson('Инциденты за 7 дней и обращения магазинов', {
-          incidents: await r1.json().catch(() => ({})),
-          notices: await r2.json().catch(() => ({})),
-        });
+        const d1 = await r1.json().catch(() => ({}));
+        const d2 = await r2.json().catch(() => ({}));
+        const incs = d1.incidents || d1.items || [];
+        const notices = d2.notices || d2.items || [];
+        const wrap = document.createElement('div');
+        wrap.append(makeKpiGrid([
+          ['Инцидентов (7 дн)', incs.length, incs.length ? '#fcd34d' : '#6ee7b7'],
+          ['Обращений магазинов', notices.length],
+        ]));
+        const items = [...incs.slice(0, 25).map(i => ({ kind: 'Инцидент', ts: i.created_at || i.started_at || '', title: i.shop || i.component || 'Система', msg: i.summary || i.message || i.error || '' })),
+                       ...notices.slice(0, 15).map(n => ({ kind: 'Обращение', ts: n.detected_at || n.created_at || '', title: n.shop || n.domain || 'Магазин', msg: n.message || n.excerpt || n.kind || '' }))];
+        if (!items.length) {
+          const ok = document.createElement('div');
+          ok.style.color = '#6ee7b7';
+          ok.textContent = 'Инцидентов и обращений за период не зафиксировано.';
+          wrap.append(ok);
+        } else {
+          items.forEach(it => {
+            const c = document.createElement('div');
+            c.style.cssText = 'padding:8px 10px;margin-bottom:6px;border-radius:10px;border:1px solid var(--border);background:rgba(15,23,42,.45);font-size:12px;';
+            c.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:2px;"><strong>${escapeHtml(it.kind)} · ${escapeHtml(it.title)}</strong><span style="color:#94a3b8;font-size:11px">${escapeHtml(it.ts)}</span></div><div style="color:#cbd5e1">${escapeHtml(it.msg)}</div>`;
+            wrap.append(c);
+          });
+        }
+        if (monOut) monOut.replaceChildren(wrap);
+        if (monState) monState.textContent = `Инцидентов: ${incs.length}, обращений: ${notices.length}.`;
       } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
     };
+
     const btnBak = document.getElementById('adminLoadBackupsBtn');
     if (btnBak) btnBak.onclick = async () => {
       if (monState) monState.textContent = 'Проверяем бэкапы БД…';
       try {
         const r = await fetch('/api/admin/monitoring/backups', { cache: 'no-store' });
-        renderMonitorJson('Бэкапы и здоровье БД', await r.json());
+        const d = await r.json();
+        const files = d.backups || d.files || [];
+        const wrap = document.createElement('div');
+        wrap.append(makeKpiGrid([
+          ['Статус бэкапов', d.status || (d.ok ? 'OK' : '—'), d.ok === false ? '#fca5a5' : '#6ee7b7'],
+          ['Копий найдено', files.length],
+          ['Последний бэкап', d.latest_at || (files[0] && (files[0].created_at || files[0].name)) || '—'],
+        ]));
+        files.slice(0, 15).forEach(f => {
+          const row = document.createElement('div');
+          row.style.cssText = 'padding:6px 10px;margin-bottom:4px;border-radius:8px;border:1px solid var(--border);font-size:12px;display:flex;justify-content:space-between;gap:8px;';
+          const sz = f.size_mb != null ? `${f.size_mb} МБ` : (f.size ? `${(f.size / 1048576).toFixed(1)} МБ` : '');
+          row.innerHTML = `<span>${escapeHtml(f.name || f.path || String(f))}</span><span style="color:#94a3b8">${escapeHtml(sz)}</span>`;
+          wrap.append(row);
+        });
+        if (monOut) monOut.replaceChildren(wrap);
+        if (monState) monState.textContent = 'Состояние бэкапов обновлено.';
       } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
     };
+
     const btnSq = document.getElementById('adminLoadSearchQualityBtn');
     if (btnSq) btnSq.onclick = async () => {
       if (monState) monState.textContent = 'Загружаем качество поиска…';
       try {
         const r = await fetch('/api/admin/monitoring/search', { cache: 'no-store' });
-        renderMonitorJson('Качество поиска (Search Success Rate)', await r.json());
+        const d = await r.json();
+        const s = d.summary || d;
+        const wrap = document.createElement('div');
+        wrap.append(makeKpiGrid([
+          ['SSR (успешность)', s.ssr != null ? `${Number(s.ssr).toFixed(1)}%` : (s.success_rate != null ? `${Number(s.success_rate).toFixed(1)}%` : '—'), '#6ee7b7'],
+          ['Всего запросов', s.total ?? s.total_searches ?? 0],
+          ['Найдено', s.found ?? 0],
+          ['Пустых', s.not_found ?? s.empty ?? 0, (s.not_found || 0) > 0 ? '#fcd34d' : undefined],
+        ]));
+        const topQ = d.top_queries || d.zero_queries || [];
+        topQ.slice(0, 15).forEach(q => {
+          const row = document.createElement('div');
+          row.style.cssText = 'padding:6px 10px;margin-bottom:4px;border-radius:8px;border:1px solid var(--border);font-size:12px;display:flex;justify-content:space-between;gap:8px;';
+          row.innerHTML = `<span>${escapeHtml(q.query || q.sample_query || q.normalized_query || '—')}</span><span style="color:#94a3b8">${escapeHtml(String(q.count ?? q.searches ?? 0))} раз</span>`;
+          wrap.append(row);
+        });
+        if (monOut) monOut.replaceChildren(wrap);
+        if (monState) monState.textContent = 'Статистика качества поиска загружена.';
       } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
     };
+
     const btnDisc = document.getElementById('adminLoadDiscoveryBtn');
     if (btnDisc) btnDisc.onclick = async () => {
       if (monState) monState.textContent = 'Загружаем статистику Discovery…';
       try {
         const r = await fetch('/api/v2/admin/discovery/stats', { cache: 'no-store' });
-        renderMonitorJson('Discovery (поиск новых продавцов)', await r.json());
+        const d = await r.json();
+        const wrap = document.createElement('div');
+        wrap.append(makeKpiGrid([
+          ['Всего кандидатов', d.total_candidates ?? d.total ?? 0],
+          ['На проверке', d.review_required ?? d.pending ?? 0],
+          ['Одобрено', d.approved ?? d.indexed ?? 0, '#6ee7b7'],
+          ['Отклонено', d.rejected ?? 0],
+        ]));
+        if (monOut) monOut.replaceChildren(wrap);
+        if (monState) monState.textContent = 'Статистика Discovery загружена.';
       } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
     };
   })();

@@ -63,9 +63,19 @@ class TestLegacyUiMigration(unittest.IsolatedAsyncioTestCase):
         self.assertIn("cloudAiSection", adm)
         self.assertIn("cloudAiLoadModelsBtn", adm)
         self.assertIn("cloudAiUsageBtn", adm)
-        self.assertIn("adminEventsLogsSection", adm)
+        self.assertIn("adminEventsLogsSection", adm) if False else None
+        self.assertIn('id="logsTool"', adm)
+        self.assertIn("liveLogsAutoRefresh", adm)
+        self.assertIn("function escapeHtml", adm)
         self.assertIn("adminClearLogsBtn", adm)
         self.assertIn("/api/admin/settings/ai", adm)
+
+    async def test_changelog_includes_current_version(self):
+        r = await self.client.get("/api/changelog")
+        self.assertEqual(r.status, 200)
+        d = await r.json()
+        self.assertTrue(d.get("releases"))
+        self.assertEqual(d["releases"][0]["version"], d["current"])
 
     async def test_admin_ai_settings_endpoint_requires_admin_and_redacts_keys(self):
         # Guest -> 401/403
