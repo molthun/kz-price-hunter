@@ -622,12 +622,27 @@
       <h3>На что обратить внимание</h3>
       <p class="user-meta" id="serviceAiState" role="status"></p>
       <ol id="serviceActions" class="service-actions"></ol>
+      <div class="local-settings" style="margin:16px 0;" id="adminShopsMonitorSection">
+        <h3>Магазины и источники</h3>
+        <p class="user-meta">Подробный статус всех подключённых магазинов (как в прежнем /monitoring) с возможностью точечного запуска сканирования.</p>
+        <div class="user-actions">
+          <button type="button" id="adminLoadShopsMonitorBtn">Загрузить таблицу магазинов</button>
+          <button type="button" id="adminLoadIncidentsBtn">Инциденты и обращения</button>
+          <button type="button" id="adminLoadBackupsBtn">Бэкапы БД</button>
+          <button type="button" id="adminLoadSearchQualityBtn">Качество поиска (SSR)</button>
+          <button type="button" id="adminLoadDiscoveryBtn">Discovery</button>
+        </div>
+        <div id="adminMonitorExtraState" class="state" role="status">Выберите нужный срез выше.</div>
+        <div id="adminMonitorExtraOut" style="max-height:360px; overflow:auto; margin-top:8px;"></div>
+      </div>
       <div class="local-settings" style="margin:16px 0;" id="adminEventsLogsSection">
         <h3>Журнал событий и логи</h3>
         <p class="user-meta">Последние системные события и живой хвост логов сервиса прямо в новой админке.</p>
         <div class="user-actions">
           <button type="button" id="adminLoadEventsBtn">Загрузить события</button>
           <button type="button" id="adminLoadLogsBtn">Загрузить логи</button>
+          <a href="/api/logs/export" class="btn-link" style="display:inline-flex;align-items:center;padding:6px 12px;border:1px solid var(--border);border-radius:10px;text-decoration:none;">📥 Экспорт логов</a>
+          <button type="button" id="adminClearLogsBtn">🧹 Очистить логи</button>
         </div>
         <div id="adminEventsLogsState" class="state" role="status">Нажмите кнопку, чтобы загрузить последние записи.</div>
         <pre id="adminEventsLogsOut" style="max-height:320px; overflow:auto; font-size:12px; line-height:1.4; padding:10px; border-radius:10px; background:rgba(15,23,42,.65); border:1px solid var(--border); white-space:pre-wrap; word-break:break-word;" hidden></pre>
@@ -702,6 +717,18 @@
         </div>
         <div id="channelScheduleSummary" class="user-meta" style="margin-bottom:8px;" role="status"></div>
         <div id="channelScheduleList" style="max-height:320px; overflow-y:auto;"></div>
+      </div>
+
+      <div class="local-settings" style="margin-top:24px;" id="adminManualScanSection">
+        <h3>Ручной запуск и обслуживание каталога</h3>
+        <p class="user-meta">Внеочередной запуск сбора по выбранным выше магазинам, обновление YML-фида Shop.kz, очистка устаревших офферов и сброс каталога.</p>
+        <div class="user-actions" style="flex-wrap:wrap;">
+          <button type="button" id="adminManualScanBtn" class="main">▶ Запустить ручной скан</button>
+          <button type="button" id="adminShopkzYmlBtn">📦 Обновить YML Shop.kz</button>
+          <button type="button" id="adminReapFreshnessBtn">🧹 Очистить устаревшие офферы</button>
+          <button type="button" id="adminResetCatalogBtn">🗑 Сбросить каталог…</button>
+        </div>
+        <div id="adminManualScanResult" class="state" role="status" style="margin-top:8px;"></div>
       </div>
 
       <div class="local-settings" style="margin-top:24px;" id="adminWavesSection">
@@ -793,10 +820,13 @@
             <div class="user-actions" style="margin-top:14px;">
               <button type="submit" class="main" id="cloudAiSaveBtn">Сохранить настройки ИИ</button>
               <button type="button" id="cloudAiReloadBtn">Обновить значения</button>
+              <button type="button" id="cloudAiLoadModelsBtn">🔄 Список моделей от провайдеров</button>
+              <button type="button" id="cloudAiUsageBtn">📊 Расход и статистика ИИ</button>
             </div>
           </fieldset>
         </form>
         <div id="cloudAiResult" class="state" role="status" style="margin-top:8px;"></div>
+        <div id="cloudAiExtraOut" style="margin-top:8px; font-size:12px;"></div>
       </section>
       <div class="settings-links">
         <a href="#scanningTool">Сбор цен и расписание →<span>Параметры обхода магазинов, категории и волны сбора.</span></a>
@@ -3149,6 +3179,181 @@
       } catch (e) {
         if (evState) evState.textContent = e.message || 'Ошибка загрузки логов.';
       }
+    };
+
+    const clrLogsBtn = document.getElementById('adminClearLogsBtn');
+    if (clrLogsBtn) clrLogsBtn.onclick = async () => {
+      if (!confirm('Очистить буфер онлайн-логов?')) return;
+      if (evState) evState.textContent = 'Очищаем логи…';
+      try {
+        const r = await fetch('/api/logs/clear', { method: 'POST' });
+        if (!r.ok) throw new Error('Не удалось очистить логи');
+        if (evOut) { evOut.textContent = ''; evOut.hidden = true; }
+        if (evState) evState.textContent = 'Буфер логов очищен.';
+      } catch (e) {
+        if (evState) evState.textContent = e.message || 'Ошибка очистки логов.';
+      }
+    };
+
+    // Ручной скан, Shop.kz YML, Freshness reap, Сброс каталога (#scanningTool)
+    const msRes = document.getElementById('adminManualScanResult');
+    const msBtn = document.getElementById('adminManualScanBtn');
+    if (msBtn) msBtn.onclick = async () => {
+      const checkedShops = [...document.querySelectorAll('#scanSettingsShops input[type="checkbox"]:checked')].map(i => i.dataset.shop).filter(Boolean);
+      if (msRes) msRes.textContent = 'Запускаем ручной скан…';
+      try {
+        const r = await fetch('/api/scan/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(checkedShops.length ? { shops: checkedShops } : {}),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || d.message || 'Не удалось запустить скан');
+        if (msRes) msRes.textContent = d.message || `Ручной скан запущен (${checkedShops.length || 'все'} маг.).`;
+      } catch (e) { if (msRes) msRes.textContent = e.message || 'Ошибка запуска.'; }
+    };
+    const ymlBtn = document.getElementById('adminShopkzYmlBtn');
+    if (ymlBtn) ymlBtn.onclick = async () => {
+      if (msRes) msRes.textContent = 'Запускаем обновление YML Shop.kz…';
+      try {
+        const r = await fetch('/api/scan/shopkz-yml', { method: 'POST' });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || d.message || 'Ошибка запуска YML');
+        if (msRes) msRes.textContent = d.message || 'Обновление YML Shop.kz запущено.';
+      } catch (e) { if (msRes) msRes.textContent = e.message || 'Ошибка.'; }
+    };
+    const reapBtn = document.getElementById('adminReapFreshnessBtn');
+    if (reapBtn) reapBtn.onclick = async () => {
+      if (msRes) msRes.textContent = 'Проверяем и очищаем устаревшие офферы…';
+      try {
+        const r = await fetch('/api/v2/admin/freshness/reap', { method: 'POST' });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || d.message || 'Ошибка очистки свежести');
+        if (msRes) msRes.textContent = `Очистка выполнена: ${JSON.stringify(d)}`;
+      } catch (e) { if (msRes) msRes.textContent = e.message || 'Ошибка.'; }
+    };
+    const resetCatBtn = document.getElementById('adminResetCatalogBtn');
+    if (resetCatBtn) resetCatBtn.onclick = async () => {
+      if (!confirm('Очистить товары каталога и начать наполнение с нуля? (Пользователи сохраняются, перед сбросом создаётся бэкап)')) return;
+      if (!confirm('Подтвердите повторно: выполнить сброс каталога?')) return;
+      if (msRes) msRes.textContent = 'Выполняем сброс каталога…';
+      try {
+        const r = await fetch('/api/admin/catalog/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || d.message || 'Ошибка сброса каталога');
+        if (msRes) msRes.textContent = d.message || 'Каталог сброшен.';
+      } catch (e) { if (msRes) msRes.textContent = e.message || 'Ошибка.'; }
+    };
+
+    // Список моделей ИИ и расход ИИ (#systemTool)
+    const aiExtraOut = document.getElementById('cloudAiExtraOut');
+    const aiModelsBtn = document.getElementById('cloudAiLoadModelsBtn');
+    if (aiModelsBtn) aiModelsBtn.onclick = async () => {
+      if (aiExtraOut) aiExtraOut.textContent = 'Загружаем список моделей от провайдеров…';
+      try {
+        const r = await fetch('/api/admin/ai/models?refresh=1', { cache: 'no-store' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'Не удалось загрузить модели');
+        const g = (d.gemini && d.gemini.models) || [];
+        const o = (d.openai && d.openai.models) || [];
+        if (aiExtraOut) aiExtraOut.textContent = `Gemini (${g.length}): ${g.slice(0, 10).join(', ') || '—'} | OpenAI (${o.length}): ${o.slice(0, 10).join(', ') || '—'}`;
+      } catch (e) { if (aiExtraOut) aiExtraOut.textContent = e.message || 'Ошибка.'; }
+    };
+    const aiUsageBtn = document.getElementById('cloudAiUsageBtn');
+    if (aiUsageBtn) aiUsageBtn.onclick = async () => {
+      if (aiExtraOut) aiExtraOut.textContent = 'Загружаем расход ИИ…';
+      try {
+        const r = await fetch('/api/admin/monitoring/ai-usage', { cache: 'no-store' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'Не удалось загрузить статистику ИИ');
+        if (aiExtraOut) {
+          const pre = document.createElement('pre');
+          pre.style.cssText = 'max-height:220px;overflow:auto;padding:8px;border-radius:8px;background:rgba(15,23,42,.5);white-space:pre-wrap;';
+          pre.textContent = JSON.stringify(d, null, 2);
+          aiExtraOut.replaceChildren(pre);
+        }
+      } catch (e) { if (aiExtraOut) aiExtraOut.textContent = e.message || 'Ошибка.'; }
+    };
+
+    // Подробный мониторинг в #monitoringTool (магазины, инциденты, бэкапы, качество поиска, Discovery)
+    const monState = document.getElementById('adminMonitorExtraState');
+    const monOut = document.getElementById('adminMonitorExtraOut');
+    function renderMonitorJson(title, obj) {
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'font-size:12px;line-height:1.4;padding:10px;border-radius:10px;background:rgba(15,23,42,.65);border:1px solid var(--border);white-space:pre-wrap;word-break:break-word;';
+      pre.textContent = JSON.stringify(obj, null, 2);
+      if (monOut) monOut.replaceChildren(pre);
+      if (monState) monState.textContent = title;
+    }
+    const btnShopsMon = document.getElementById('adminLoadShopsMonitorBtn');
+    if (btnShopsMon) btnShopsMon.onclick = async () => {
+      if (monState) monState.textContent = 'Загружаем таблицу магазинов…';
+      try {
+        const r = await fetch('/api/admin/monitoring', { cache: 'no-store' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'Ошибка загрузки мониторинга');
+        const shops = d.shops || [];
+        const wrap = document.createElement('div');
+        wrap.style.cssText = 'display:grid;gap:6px;';
+        shops.forEach(s => {
+          const row = document.createElement('div');
+          row.className = 'scan-shop-row';
+          row.style.cssText = 'justify-content:space-between;padding:8px 10px;border:1px solid var(--border);border-radius:10px;';
+          const info = document.createElement('span');
+          info.textContent = `${s.name || s.key}: ${s.status || s.completeness || '—'} · товаров: ${s.products_count ?? s.items_found ?? 0}`;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = '▶ Скан';
+          btn.style.cssText = 'min-height:28px;padding:2px 10px;font-size:12px;';
+          btn.onclick = async () => {
+            btn.disabled = true;
+            await fetch('/api/scan/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shops: [s.key || s.name] }) });
+            btn.textContent = '✓ Запущен';
+          };
+          row.append(info, btn);
+          wrap.append(row);
+        });
+        if (monOut) monOut.replaceChildren(wrap);
+        if (monState) monState.textContent = `Загружено магазинов: ${shops.length}.`;
+      } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
+    };
+    const btnInc = document.getElementById('adminLoadIncidentsBtn');
+    if (btnInc) btnInc.onclick = async () => {
+      if (monState) monState.textContent = 'Загружаем инциденты и обращения…';
+      try {
+        const [r1, r2] = await Promise.all([
+          fetch('/api/admin/monitoring/incidents', { cache: 'no-store' }),
+          fetch('/api/admin/monitoring/notices', { cache: 'no-store' }),
+        ]);
+        renderMonitorJson('Инциденты за 7 дней и обращения магазинов', {
+          incidents: await r1.json().catch(() => ({})),
+          notices: await r2.json().catch(() => ({})),
+        });
+      } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
+    };
+    const btnBak = document.getElementById('adminLoadBackupsBtn');
+    if (btnBak) btnBak.onclick = async () => {
+      if (monState) monState.textContent = 'Проверяем бэкапы БД…';
+      try {
+        const r = await fetch('/api/admin/monitoring/backups', { cache: 'no-store' });
+        renderMonitorJson('Бэкапы и здоровье БД', await r.json());
+      } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
+    };
+    const btnSq = document.getElementById('adminLoadSearchQualityBtn');
+    if (btnSq) btnSq.onclick = async () => {
+      if (monState) monState.textContent = 'Загружаем качество поиска…';
+      try {
+        const r = await fetch('/api/admin/monitoring/search', { cache: 'no-store' });
+        renderMonitorJson('Качество поиска (Search Success Rate)', await r.json());
+      } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
+    };
+    const btnDisc = document.getElementById('adminLoadDiscoveryBtn');
+    if (btnDisc) btnDisc.onclick = async () => {
+      if (monState) monState.textContent = 'Загружаем статистику Discovery…';
+      try {
+        const r = await fetch('/api/v2/admin/discovery/stats', { cache: 'no-store' });
+        renderMonitorJson('Discovery (поиск новых продавцов)', await r.json());
+      } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
     };
   })();
 </script>

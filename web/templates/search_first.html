@@ -7401,13 +7401,26 @@
             Избранное и настройки хранятся на этом устройстве, а наблюдения за ценами — на сервере в вашем аккаунте. Вы можете выгрузить данные или очистить те, что хранятся на устройстве.
           </div>
           <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-            <button class="btn-secondary" onclick="exportUserData()">
-              📥 Экспорт моих данных (JSON)
+            <button type="button" class="btn-secondary" id="profileTestTgBtn" onclick="testMyTelegram()">
+              📨 Проверить Telegram
             </button>
-            <button class="favorites-clear-btn" style="padding: 10px 18px; border-radius: var(--radius-md);" onclick="clearAllUserData()">
-              🗑 Очистить все данные
+            <button type="button" class="btn-secondary" onclick="exportUserData()">
+              📥 Экспорт локальных данных (JSON)
+            </button>
+            <button type="button" class="btn-secondary" id="profileServerExportBtn" onclick="exportServerAccountData()">
+              📦 Экспорт аккаунта с сервера
+            </button>
+            <button type="button" class="btn-secondary" id="profileResetSettingsBtn" onclick="resetServerAccountSettings()">
+              ↺ Сбросить настройки аккаунта
+            </button>
+            <button type="button" class="favorites-clear-btn" style="padding: 10px 18px; border-radius: var(--radius-md);" onclick="clearAllUserData()">
+              🗑 Очистить локальные данные
+            </button>
+            <button type="button" class="favorites-clear-btn" id="profileDeleteAccountBtn" style="padding: 10px 18px; border-radius: var(--radius-md);" onclick="deleteServerAccount()">
+              ⚠️ Удалить аккаунт
             </button>
           </div>
+          <div id="profileAccountActionState" style="margin-top: 10px; font-size: 0.85rem; color: var(--text-muted);" role="status"></div>
         </div>
       </div>
     </section>
@@ -15756,6 +15769,70 @@
       if (wrapper) wrapper.style.display = val === 'target_price' ? 'block' : 'none';
       const sizeWrapper = document.getElementById('watchSizeInputWrapper');
       if (sizeWrapper) sizeWrapper.style.display = val === 'size_in_stock' ? 'block' : 'none';
+    }
+
+    async function testMyTelegram() {
+      const st = document.getElementById('profileAccountActionState');
+      if (st) st.textContent = 'Отправляем тестовое сообщение в Telegram…';
+      try {
+        const res = await fetch('/api/me/test-telegram', { method: 'POST' });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || d.message || 'Войдите через Telegram, чтобы проверить доставку.');
+        if (st) st.textContent = d.message || '✅ Тестовое сообщение отправлено в Telegram.';
+      } catch (e) {
+        if (st) st.textContent = '❌ ' + (e.message || 'Ошибка отправки.');
+      }
+    }
+
+    async function exportServerAccountData() {
+      const st = document.getElementById('profileAccountActionState');
+      if (st) st.textContent = 'Готовим выгрузку данных аккаунта…';
+      try {
+        const res = await fetch('/api/me/export', { cache: 'no-store' });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          throw new Error(d.error || 'Войдите в аккаунт для выгрузки данных с сервера.');
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `kz-price-hunter-account-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        if (st) st.textContent = '✅ Данные аккаунта выгружены.';
+      } catch (e) {
+        if (st) st.textContent = '❌ ' + (e.message || 'Ошибка выгрузки.');
+      }
+    }
+
+    async function resetServerAccountSettings() {
+      if (!confirm('Сбросить личные настройки аккаунта к значениям по умолчанию?')) return;
+      const st = document.getElementById('profileAccountActionState');
+      if (st) st.textContent = 'Сбрасываем настройки…';
+      try {
+        const res = await fetch('/api/me/settings/reset', { method: 'POST' });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || 'Войдите в аккаунт для сброса настроек.');
+        if (st) st.textContent = '✅ Настройки аккаунта сброшены.';
+      } catch (e) {
+        if (st) st.textContent = '❌ ' + (e.message || 'Ошибка сброса.');
+      }
+    }
+
+    async function deleteServerAccount() {
+      if (!confirm('Удалить ваш аккаунт, наблюдения и сохранённые настройки с сервера безвозвратно?')) return;
+      const st = document.getElementById('profileAccountActionState');
+      if (st) st.textContent = 'Удаляем аккаунт…';
+      try {
+        const res = await fetch('/api/me/delete', { method: 'POST' });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || 'Войдите в аккаунт для удаления.');
+        if (st) st.textContent = 'Аккаунт удалён. Обновляем страницу…';
+        setTimeout(() => location.reload(), 800);
+      } catch (e) {
+        if (st) st.textContent = '❌ ' + (e.message || 'Ошибка удаления.');
+      }
     }
 
     function showWatchFormError(message, withLogin = false) {

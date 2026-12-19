@@ -3,6 +3,16 @@
 Все значимые изменения проекта документируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/), проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [6.73.0] - 2026-12-20
+
+### Для пользователей и администраторов
+- 🛡 **В `/profile` (`search_first.html`) перенесены все оставшиеся действия аккаунта из старого `index.html`:**
+  - Проверка доставки Telegram (`/api/me/test-telegram`), экспорт данных аккаунта с сервера (`/api/me/export`), сброс личных настроек (`/api/me/settings/reset`) и удаление аккаунта (`/api/me/delete`).
+- ⚙️ **В `/admin` (`admin.html`) перенесены все оставшиеся инструменты из старых `index.html` и `monitoring.html`:**
+  - В `#scanningTool`: ручной запуск сканирования выбранных магазинов (`/api/scan/start`), обновление YML Shop.kz (`/api/scan/shopkz-yml`), очистка устаревших офферов (`/api/v2/admin/freshness/reap`) и сброс каталога с двойным подтверждением (`/api/admin/catalog/reset`).
+  - В `#systemTool`: загрузка актуального списка моделей от провайдеров (`/api/admin/ai/models`) и просмотр расхода/статистики ИИ (`/api/admin/monitoring/ai-usage`).
+  - В `#monitoringTool`: подробная таблица всех магазинов/источников с кнопкой точечного запуска скана (`/api/admin/monitoring`), инциденты за 7 дней и обращения магазинов (`/api/admin/monitoring/incidents`, `/api/admin/monitoring/notices`), бэкапы БД (`/api/admin/monitoring/backups`), качество поиска SSR (`/api/admin/monitoring/search`), статистика Discovery (`/api/v2/admin/discovery/stats`), экспорт и очистка логов (`/api/logs/export`, `/api/logs/clear`).
+
 ## [6.72.0] - 2026-12-20
 
 ### Для пользователей и администраторов

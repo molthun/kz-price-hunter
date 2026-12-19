@@ -8,6 +8,10 @@
 
 ## Состояние на дату записи
 
+- **20.12.2026, Antigravity — `v6.73.0` (полный функциональный паритет нового UI с устаревшими `index.html` и `monitoring.html`):**
+  - В `/profile` (`web/templates/search_first.html`) перенесены проверка Telegram (`/api/me/test-telegram`), выгрузка данных аккаунта с сервера (`/api/me/export`), сброс настроек (`/api/me/settings/reset`) и удаление аккаунта (`/api/me/delete`).
+  - В `/admin` (`web/templates/admin.html`) перенесены ручной запуск сканирования (`/api/scan/start`, `/api/scan/shopkz-yml`), очистка устаревших офферов (`/api/v2/admin/freshness/reap`), сброс каталога (`/api/admin/catalog/reset`), загрузка моделей и расход ИИ (`/api/admin/ai/models`, `/api/admin/monitoring/ai-usage`), таблица всех магазинов с точечным сканом (`/api/admin/monitoring`), инциденты/обращения, бэкапы, качество поиска SSR, Discovery, экспорт и очистка логов.
+  - Теперь ни одна рабочая функция не требует старых страниц `/dashboard` или `/monitoring`.
 - **20.12.2026, Antigravity — `v6.72.0` (перенос всех оставшихся настроек старого `/dashboard` и `/monitoring` в новый UI `/admin` + `/profile` и актуализация документации):**
   - В `web/templates/search_first.html` ссылка «Войти» в форме наблюдения переведена со старого `/dashboard` на `/profile`.
   - В `web/server.py` добавлены админские эндпоинты `GET/POST /api/admin/settings/ai` (`@require_admin`) без возврата сырых API-ключей.

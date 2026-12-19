@@ -1,5 +1,11 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.73.0: Полный паритет функций старых `/dashboard` и `/monitoring` в `/profile` и `/admin`
+
+- `web/templates/search_first.html`: в `/profile` добавлены проверка Telegram, экспорт аккаунта с сервера, сброс настроек и удаление аккаунта.
+- `web/templates/admin.html`: в `#scanningTool` добавлены ручной скан, YML Shop.kz, очистка устаревших офферов и сброс каталога; в `#systemTool` — загрузка списка моделей от провайдеров и расход ИИ; в `#monitoringTool` — таблица всех магазинов с кнопкой скана, инциденты/обращения, бэкапы БД, качество поиска SSR, Discovery, экспорт и очистка логов.
+- `tests/admin/test_legacy_ui_migration.py`: расширены проверки полного паритета нового UI.
+
 ## 20.12.2026 — 6.72.0: Перенос всех оставшихся настроек из старого `/dashboard` и `/monitoring` в новый интерфейс (`/admin`, `/profile`)
 
 - `web/templates/search_first.html`: ссылка входа в форме наблюдения переведена с `/dashboard` на `/profile`.

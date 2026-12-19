@@ -50,9 +50,21 @@ class TestLegacyUiMigration(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("'/dashboard'", sf)
         self.assertNotIn('"/dashboard', adm)
         self.assertNotIn('href="/monitoring"', adm)
+        # /profile account actions migrated from index.html
+        self.assertIn("profileTestTgBtn", sf)
+        self.assertIn("/api/me/test-telegram", sf)
+        self.assertIn("/api/me/export", sf)
+        self.assertIn("/api/me/settings/reset", sf)
+        self.assertIn("/api/me/delete", sf)
+        # /admin sections migrated from index.html and monitoring.html
         self.assertIn("adminWavesSection", adm)
+        self.assertIn("adminManualScanSection", adm)
+        self.assertIn("adminShopsMonitorSection", adm)
         self.assertIn("cloudAiSection", adm)
+        self.assertIn("cloudAiLoadModelsBtn", adm)
+        self.assertIn("cloudAiUsageBtn", adm)
         self.assertIn("adminEventsLogsSection", adm)
+        self.assertIn("adminClearLogsBtn", adm)
         self.assertIn("/api/admin/settings/ai", adm)
 
     async def test_admin_ai_settings_endpoint_requires_admin_and_redacts_keys(self):
