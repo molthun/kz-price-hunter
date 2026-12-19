@@ -369,7 +369,7 @@
       </div>
       <div id="classificationSummary" class="user-meta" role="status"></div>
       <div id="classificationList"></div>
-      <div class="user-actions" style="margin-top:12px"><button id="classificationPrev" onclick="classificationPage(-1)">Назад</button><button id="classificationNext" onclick="classificationPage(1)">Дальше</button><button onclick="loadClassification()">Обновить</button></div>
+      <div class="user-actions" style="margin-top:12px"><button id="classificationPrev" onclick="classificationPage(-1)">Назад</button><button id="classificationNext" onclick="classificationPage(1)">Дальше</button><button onclick="loadClassification()">Обновить</button><button type="button" id="classificationRequeueReviewBtn" onclick="requeueClassificationAi('review')">🔄 Перепроверить спорные ИИ</button><button type="button" id="classificationRequeueAllBtn" onclick="requeueClassificationAi('all_unlocked')">🔄 Пересканить все незакреплённые</button></div>
       <div id="classificationState" class="state" role="status"></div>
     </section>
     <dialog id="classificationDialog" aria-labelledby="classificationTitle">
@@ -2970,6 +2970,27 @@
     const b = document.getElementById('adminVersionBadge');
     if (b && v && v.version) b.textContent = 'v' + v.version;
   }).catch(() => {});
+  window.requeueClassificationAi = async function(scope) {
+    const label = scope === 'all_unlocked'
+      ? 'Поставить все незакреплённые товары (кроме ручных меток) в начало очереди на повторный разбор новым ИИ?'
+      : 'Поставить все спорные товары («Нужна помощь») в начало очереди на повторный разбор новым ИИ?';
+    if (!confirm(label)) return;
+    const st = document.getElementById('classificationState');
+    if (st) st.textContent = 'Отправляем товары в очередь на переразбор ИИ…';
+    try {
+      const r = await fetch('/api/admin/classification/requeue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Не удалось обновить очередь');
+      if (st) st.textContent = `В начало очереди на переразбор новым ИИ поставлено: ${d.requeued} товаров.`;
+      if (typeof loadClassification === 'function') loadClassification();
+    } catch (e) {
+      if (st) st.textContent = e.message || 'Ошибка.';
+    }
+  };
   let adminWavesLoaded = false, adminWavesCache = null;
   async function loadAdminWaves() {
     const sumEl = document.getElementById('adminWavesSummary');

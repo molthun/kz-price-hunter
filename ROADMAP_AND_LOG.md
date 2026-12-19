@@ -1,5 +1,12 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.75.0: Сверка незнакомых товаров с интернет-поиском (SearXNG) и полный YML Белого Ветра
+
+- `product_classification.py`: добавлен `lookup_web_context()` (SearXNG + `web_search_cache` + дневной лимит) и повторный проход ИИ с `web_search_hints`, если модель не уверена или в названии только артикул.
+- `scrapers/shopkz.py`, `domain/adapter.py`: из YML Белого Ветра забираются дерево `<categories>`, `<vendor>`, `<vendorCode>`, `<model>` и все `<param>`-характеристики/фильтры.
+- `web/server.py`, `web/templates/admin.html`: добавлен `POST /api/admin/classification/requeue` и кнопки повторного разбора в `#classificationTool`.
+- `tests/core/test_v675_shopkz_and_web_classify.py`: unit-тесты YML-парсера и web-assisted классификации.
+
 ## 20.12.2026 — 6.74.0: Раздел «Логи (Live)», карточки мониторинга в `/admin` и исправление `/api/changelog`
 
 - `web/templates/admin.html`: вынесен отдельный пункт меню и раздел `#logsTool` («Логи (Live)» с автообновлением, поиском, фильтром уровней и системными событиями), добавлен `escapeHtml()` и бейдж версии в шапку, все диагностические срезы `#monitoringTool` и `#systemTool` переведены с сырого JSON на читаемые карточки и таблицы.

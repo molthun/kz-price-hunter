@@ -335,8 +335,8 @@ def prepare_legacy_offer_v2(
             clean_category = "Электроника"
         else:
             clean_category = category or "Другое"
-    brand = _cls_res.brand if _cls_res else None
-    model = _cls_res.model if _cls_res else None
+    brand = (_cls_res.brand if _cls_res else None) or (str(product.get("brand") or "").strip() or None)
+    model = (_cls_res.model if _cls_res else None) or (str(product.get("model") or "").strip() or None)
     item_kind = _cls_res.item_kind if _cls_res else "device"
 
     # 3. Canonical Product
@@ -375,6 +375,9 @@ def prepare_legacy_offer_v2(
             if "available_sizes" in product and product.get("available_sizes") is not None
             else None
         ),
+        "feed_specs": product.get("specs") if isinstance(product.get("specs"), dict) and product.get("specs") else None,
+        "vendor_code": str(product.get("vendor_code") or "").strip() or None,
+        "category_path": str(product.get("category_path") or "").strip() or None,
         # SZ-04: источник с размерами не распознал их у товара — прежние размеры не выдаются за текущие
         "sizes_unknown": bool(product.get("sizes_unknown")) and product.get("available_sizes") is None,
     }

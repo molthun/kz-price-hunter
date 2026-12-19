@@ -1548,6 +1548,47 @@ async def classification_detail_handler(request):
         return web.json_response({'error':str(exc)},status=404)
 
 
+@routes.post('/api/admin/classification/requeue')
+@require_admin
+async def classification_requeue_handler(request):
+    """Ставит спорные (review) или все незакреплённые товары в начало очереди переразбора новым ИИ."""
+    import time
+    from database import get_connection
+    try:
+        body = await request.json() if request.can_read_body else {}
+        if not isinstance(body, dict):
+            body = {}
+    except Exception:
+        body = {}
+    scope = str(body.get('scope') or 'review').strip()
+    statuses = ('review', 'done') if scope == 'all_unlocked' else ('review',)
+
+    def _requeue():
+        conn = get_connection()
+        try:
+            conn.execute('BEGIN IMMEDIATE')
+            now = time.time()
+            ph = ','.join('?' for _ in statuses)
+            cur = conn.execute(
+                f"""
+                UPDATE classification_jobs
+                SET status='queued', generation=generation+1, forced=1, priority=100,
+                    failures=0, next_attempt=0, lease_until=0,
+                    message='Повторная проверка новым ИИ (с интернет-поиском)', updated_at=?
+                WHERE status IN ({ph})
+                  AND product_id NOT IN (SELECT product_id FROM product_category_tags WHERE locked=1)
+                """,
+                (now, *statuses),
+            )
+            requeued = cur.rowcount
+            conn.commit()
+            return {'ok': True, 'requeued': requeued, 'scope': scope}
+        finally:
+            conn.close()
+
+    return web.json_response(await asyncio.to_thread(_requeue))
+
+
 @routes.post('/api/admin/classification/{id}')
 @require_admin
 async def classification_action_handler(request):

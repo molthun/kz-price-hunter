@@ -66,8 +66,30 @@ class ShopKzScraper:
                 finally:
                     r.close()
 
+            yml_categories: Dict[str, tuple] = {}
+
+            def _resolve_cat_path(cid: str) -> List[str]:
+                parts: List[str] = []
+                seen = set()
+                cur = cid
+                while cur and cur in yml_categories and cur not in seen:
+                    seen.add(cur)
+                    cname, parent = yml_categories[cur]
+                    if cname:
+                        parts.append(cname)
+                    cur = parent
+                parts.reverse()
+                return parts
+
             for event, elem in ET.iterparse(tmp_path, events=("end",)):
-                if elem.tag == "offer":
+                if elem.tag == "category":
+                    cid = (elem.get("id") or "").strip()
+                    cname = (elem.text or "").strip()
+                    parent_id = (elem.get("parentId") or "").strip()
+                    if cid and cname:
+                        yml_categories[cid] = (cname, parent_id)
+                    elem.clear()
+                elif elem.tag == "offer":
                     pid = elem.get("id", "")
                     avail = elem.get("available") == "true"
                     if in_stock_only and not avail:
@@ -79,11 +101,30 @@ class ShopKzScraper:
                     price_str = elem.findtext("price") or "0"
                     oldprice_str = elem.findtext("oldprice") or "0"
                     pic = elem.findtext("picture") or ""
+                    vendor = (elem.findtext("vendor") or "").strip()
+                    vendor_code = (elem.findtext("vendorCode") or "").strip()
+                    model_name = (elem.findtext("model") or "").strip()
+                    cat_id = (elem.findtext("categoryId") or "").strip()
+                    cat_path_parts = _resolve_cat_path(cat_id)
                     cat = ""
+                    specs: Dict[str, str] = {}
                     for param in elem.findall("param"):
-                        if param.get("name") == "category":
-                            cat = param.text or ""
-                            break
+                        pname = (param.get("name") or "").strip()
+                        pval = (param.text or "").strip()
+                        if not pname or not pval:
+                            continue
+                        if pname.lower() == "category":
+                            cat = pval
+                        else:
+                            unit = (param.get("unit") or "").strip()
+                            specs[pname] = f"{pval} {unit}".strip() if unit else pval
+
+                    if not cat and cat_path_parts:
+                        cat = cat_path_parts[-1]
+                    if vendor and "Бренд" not in specs:
+                        specs["Бренд"] = vendor
+                    if vendor_code and "Артикул производителя" not in specs:
+                        specs["Артикул производителя"] = vendor_code
 
                     desc_raw = elem.findtext("description") or ""
                     if "<" in desc_raw and ">" in desc_raw:
@@ -96,7 +137,7 @@ class ShopKzScraper:
                     old_p_val = parse_price(oldprice_str)
 
                     if p_val > 0 and title:
-                        products.append({
+                        item: Dict[str, Any] = {
                             "shop": self.SHOP_NAME,
                             "id": f"shopkz_{pid}",
                             "title": title.strip(),
@@ -106,8 +147,19 @@ class ShopKzScraper:
                             "description": desc_clean,
                             "price": p_val,
                             "old_price_on_site": old_p_val,
-                            "city": "Астана / Казахстан"
-                        })
+                            "city": "Астана / Казахстан",
+                        }
+                        if vendor:
+                            item["brand"] = vendor
+                        if model_name:
+                            item["model"] = model_name
+                        if vendor_code:
+                            item["vendor_code"] = vendor_code
+                        if cat_path_parts:
+                            item["category_path"] = " / ".join(cat_path_parts)
+                        if specs:
+                            item["specs"] = specs
+                        products.append(item)
                     elem.clear()
 
             print(f"[{self.SHOP_NAME}] ✅ Успешно выгружено {len(products)} товаров из официального YML фида!")
