@@ -21,11 +21,10 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 SEARCH_TIMEOUT = 15.0
 RESULTS_PER_QUERY = 6
-# Безопасный интервал между запросами к SearXNG. Ранее (29.10.2026) стояло 90с из-за сбоев
-# Brave и Google CSE. После исключения нестабильных движков и фиксации надежного пула
-# (DuckDuckGo, Startpage, Mojeek) интервал снижен до безопасных 3.0 с.
+# Рабочий пул движков без CAPTCHA (Brave + Bing проверены на живом SearXNG 20.12.2026;
+# DuckDuckGo на ru-ru отдаёт CAPTCHA и отключён).
 SEARCH_MIN_INTERVAL = 3.0
-DEFAULT_ENGINES = "duckduckgo,startpage,mojeek"
+DEFAULT_ENGINES = "brave,bing"
 # None — поиска ещё не было: monotonic отсчитывается от загрузки машины, и 0.0 сразу после неё дал бы лишнюю паузу
 _last_search = None
 _search_lock = None

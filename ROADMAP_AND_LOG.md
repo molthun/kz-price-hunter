@@ -1,5 +1,9 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.75.1: Переключение SearXNG и `product_verify.py` на рабочий пул `brave,bing`
+
+- `product_verify.py`: `DEFAULT_ENGINES` изменён с `duckduckgo,startpage,mojeek` на `brave,bing`; в `/etc/searxng/settings.yml` включены `brave` и `bing`, отключён `duckduckgo` (CAPTCHA).
+
 ## 20.12.2026 — 6.75.0: Сверка незнакомых товаров с интернет-поиском (SearXNG) и полный YML Белого Ветра
 
 - `product_classification.py`: добавлен `lookup_web_context()` (SearXNG + `web_search_cache` + дневной лимит) и повторный проход ИИ с `web_search_hints`, если модель не уверена или в названии только артикул.
