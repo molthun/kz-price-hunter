@@ -8493,29 +8493,37 @@
 
     function buildBottomOptionsHtml(gender, selected) {
       const sel = String(selected || '').trim().toUpperCase();
-      const jeans = gender === 'female'
+      const opts = gender === 'female'
         ? [
-            ['W24', 'W24 (RU 40 / XS)'], ['W25', 'W25 (RU 40–42)'], ['W26', 'W26 (RU 42 / XS)'],
-            ['W27', 'W27 (RU 44 / S)'], ['W28', 'W28 (RU 44–46 / S–M)'], ['W29', 'W29 (RU 46 / M)'],
-            ['W30', 'W30 (RU 48 / L)'], ['W31', 'W31 (RU 48–50)'], ['W32', 'W32 (RU 50 / XL)'],
-            ['W33', 'W33 (RU 52 / XXL)'], ['W34', 'W34 (RU 54 / 3XL)'],
+            ['RU 40', 'RU 40 / EU 34 · W24 (XXS)'],
+            ['RU 42', 'RU 42 / EU 36 · W26 (XS)'],
+            ['RU 44', 'RU 44 / EU 38 · W27 (S)'],
+            ['RU 46', 'RU 46 / EU 40 · W29 (M)'],
+            ['RU 48', 'RU 48 / EU 42 · W30 (L)'],
+            ['RU 50', 'RU 50 / EU 44 · W32 (XL)'],
+            ['RU 52', 'RU 52 / EU 46 · W33 (XXL)'],
+            ['RU 54', 'RU 54 / EU 48 · W34 (3XL)'],
+            ['RU 56', 'RU 56 / EU 50 · W36 (4XL)'],
           ]
         : [
-            ['W28', 'W28 (RU 44 / XS)'], ['W29', 'W29 (RU 44–46)'], ['W30', 'W30 (RU 46 / S)'],
-            ['W31', 'W31 (RU 46–48)'], ['W32', 'W32 (RU 48 / M)'], ['W33', 'W33 (RU 48–50)'],
-            ['W34', 'W34 (RU 50 / L)'], ['W36', 'W36 (RU 52 / XL)'], ['W38', 'W38 (RU 54 / XXL)'],
-            ['W40', 'W40 (RU 56 / 3XL)'], ['W42', 'W42 (RU 58 / 4XL)'],
+            ['RU 44', 'RU/EU 44 · W28 (XS)'],
+            ['RU 46', 'RU/EU 46 · W30 (S)'],
+            ['RU 48', 'RU/EU 48 · W32 (M)'],
+            ['RU 50', 'RU/EU 50 · W34 (L)'],
+            ['RU 52', 'RU/EU 52 · W36 (XL)'],
+            ['RU 54', 'RU/EU 54 · W38 (XXL)'],
+            ['RU 56', 'RU/EU 56 · W40 (3XL)'],
+            ['RU 58', 'RU/EU 58 · W42 (4XL)'],
+            ['RU 60', 'RU/EU 60 · W44 (5XL)'],
+            ['RU 62', 'RU/EU 62 · W46 (6XL)'],
           ];
-      const ruList = gender === 'female'
-        ? [40, 42, 44, 46, 48, 50, 52, 54, 56]
-        : [44, 46, 48, 50, 52, 54, 56, 58, 60, 62];
-      const ruOpts = ruList.map(n => ['RU ' + n, gender === 'female' ? `RU ${n} (EU ${n - 6})` : `RU/EU ${n}`]);
-      return '<option value="">Не указан</option>' +
-        '<optgroup label="Джинсы (пояс W)">' +
-        jeans.map(([v, lbl]) => `<option value="${escapeHtml(v)}"${sel === v ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('') +
-        '</optgroup><optgroup label="Брюки / юбки (ГОСТ RU)">' +
-        ruOpts.map(([v, lbl]) => `<option value="${escapeHtml(v)}"${sel === v ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('') +
-        '</optgroup>';
+      let html = '<option value="">Не указан</option>' + opts.map(([v, lbl]) =>
+        `<option value="${escapeHtml(v)}"${sel === v ? ' selected' : ''}>${escapeHtml(lbl)}</option>`
+      ).join('');
+      if (sel && !opts.some(([v]) => v === sel)) {
+        html += `<option value="${escapeHtml(sel)}" selected>${escapeHtml(sel)}</option>`;
+      }
+      return html;
     }
 
     function calcSizesFromMeasurements(gender, chest, waist, hips) {
@@ -8532,12 +8540,14 @@
       }
       if (g === 'female' && hips >= 84 && hips <= 128) {
         const ruB = Math.max(40, Math.min(56, Math.round((hips - 8) / 2 / 2) * 2));
+        const wF = { 40:'W24', 42:'W26', 44:'W27', 46:'W29', 48:'W30', 50:'W32', 52:'W33', 54:'W34', 56:'W36' }[ruB] || '';
         out.bottom = 'RU ' + ruB;
-        out.bottomLabel = `RU ${ruB} (EU ${ruB - 6})`;
-      } else if (waist >= 64 && waist <= 120) {
-        const w = Math.max(g === 'female' ? 24 : 28, Math.min(g === 'female' ? 34 : 42, Math.round(waist / 2.54)));
-        out.bottom = 'W' + w;
-        out.bottomLabel = `W${w}`;
+        out.bottomLabel = `RU ${ruB} / EU ${ruB - 6}${wF ? ' · ' + wF : ''}`;
+      } else if (waist >= 64 && waist <= 124) {
+        const ruB = Math.max(g === 'female' ? 40 : 44, Math.min(g === 'female' ? 56 : 62, Math.round((waist + 12) / 2 / 2) * 2));
+        const wM = { 44:'W28', 46:'W30', 48:'W32', 50:'W34', 52:'W36', 54:'W38', 56:'W40', 58:'W42', 60:'W44', 62:'W46' }[ruB] || '';
+        out.bottom = 'RU ' + ruB;
+        out.bottomLabel = g === 'female' ? `RU ${ruB} / EU ${ruB - 6}` : `RU/EU ${ruB}${wM ? ' · ' + wM : ''}`;
       }
       return out;
     }
@@ -8838,9 +8848,26 @@
       return table[c] || CLOTHING_MAP_UNISEX[c] || [c];
     }
 
-    function expandBottomToSizes(rawBottom) {
+    const BOTTOM_MAP_MALE = {
+      'RU 44': ['44', 'W28', '28', 'XS'], 'RU 46': ['46', 'W30', '30', 'S'],
+      'RU 48': ['48', 'W32', '32', 'M'], 'RU 50': ['50', 'W34', '34', 'L'],
+      'RU 52': ['52', 'W36', '36', 'XL'], 'RU 54': ['54', 'W38', '38', 'XXL'],
+      'RU 56': ['56', 'W40', '40', 'XXXL'], 'RU 58': ['58', 'W42', '42', 'XXXXL'],
+      'RU 60': ['60', 'W44', '44', '5XL'], 'RU 62': ['62', 'W46', '46', '6XL'],
+    };
+    const BOTTOM_MAP_FEMALE = {
+      'RU 40': ['40', 'W24', '24', 'XXS'], 'RU 42': ['42', 'W26', '26', 'XS'],
+      'RU 44': ['44', 'W27', '27', 'S'], 'RU 46': ['46', 'W29', '29', 'M'],
+      'RU 48': ['48', 'W30', '30', 'L'], 'RU 50': ['50', 'W32', '32', 'XL'],
+      'RU 52': ['52', 'W33', '33', 'XXL'], 'RU 54': ['54', 'W34', '34', 'XXXL'],
+      'RU 56': ['56', 'W36', '36', 'XXXXL'],
+    };
+
+    function expandBottomToSizes(rawBottom, gender) {
       const b = String(rawBottom || '').trim().toUpperCase();
       if (!b) return [];
+      const table = gender === 'female' ? BOTTOM_MAP_FEMALE : BOTTOM_MAP_MALE;
+      if (table[b]) return table[b];
       const mRu = b.match(/^RU\s*(\d{2})$/);
       if (mRu) return [mRu[1]];
       const mW = b.match(/^W(\d{2})$/);
@@ -8853,14 +8880,14 @@
       const all = [
         s.shoe,
         ...expandClothingToGostSizes(s.clothing, s.gender),
-        ...expandBottomToSizes(s.bottom),
+        ...expandBottomToSizes(s.bottom, s.gender),
         ...expandHeightToGostSizes(s.ownHeight),
         s.kidsHeight,
       ];
       (s.family || []).forEach(m => {
         if (m.shoe) all.push(m.shoe);
         if (m.clothing) all.push(...expandClothingToGostSizes(m.clothing, m.gender));
-        if (m.bottom) all.push(...expandBottomToSizes(m.bottom));
+        if (m.bottom) all.push(...expandBottomToSizes(m.bottom, m.gender));
         if (m.height) all.push(...expandHeightToGostSizes(m.height));
       });
       return [...new Set(all.filter(Boolean))];
@@ -8878,11 +8905,11 @@
         const famHeights = fam.flatMap(m => expandHeightToGostSizes(m.height));
         const famCloth = fam.flatMap(m => [
           ...expandClothingToGostSizes(m.clothing, m.gender),
-          ...expandBottomToSizes(m.bottom),
+          ...expandBottomToSizes(m.bottom, m.gender),
         ]);
         return [...new Set([
           ...expandClothingToGostSizes(s.clothing, s.gender),
-          ...expandBottomToSizes(s.bottom),
+          ...expandBottomToSizes(s.bottom, s.gender),
           ...expandHeightToGostSizes(s.ownHeight),
           s.kidsHeight,
           ...famCloth,
