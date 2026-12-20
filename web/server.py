@@ -71,6 +71,9 @@ from config import (
     FRENCH_HOUSE_CATEGORIES,
     PULSER_CATEGORIES,
     ALSTYLE_CATEGORIES,
+    OLX_CATEGORIES,
+    KASPI_OBYAV_CATEGORIES,
+    BREEZY_CATEGORIES,
     MASTER_CATEGORIES,
     get_wave_plan,
     get_wave_interval_seconds,
@@ -154,6 +157,9 @@ from scrapers.europharma import EuropharmaScraper
 from scrapers.french_house import FrenchHouseScraper
 from scrapers.pulser import PulserScraper
 from scrapers.alstyle import AlStyleScraper
+from scrapers.olx import OlxScraper
+from scrapers.kaspi_obyav import KaspiObyavScraper
+from scrapers.breezy import BreezyScraper
 from search_engine import get_best_price_summary
 import ai_service
 import data_quality
@@ -4410,6 +4416,9 @@ SHOP_REGISTRY = {
     "french_house": (FrenchHouseScraper, FRENCH_HOUSE_CATEGORIES, "Французский Дом"),
     "pulser": (PulserScraper, PULSER_CATEGORIES, "Pulser"),
     "alstyle": (AlStyleScraper, ALSTYLE_CATEGORIES, "Al-Style"),
+    "olx": (OlxScraper, OLX_CATEGORIES, "OLX.kz"),
+    "kaspi_obyav": (KaspiObyavScraper, KASPI_OBYAV_CATEGORIES, "Kaspi Объявления"),
+    "breezy": (BreezyScraper, BREEZY_CATEGORIES, "Breezy.kz"),
 }
 
 # Сколько магазинов обходить одновременно (у каждого свой сайт, поэтому нагрузка не суммируется)

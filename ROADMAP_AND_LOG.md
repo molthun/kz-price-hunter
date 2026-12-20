@@ -1,5 +1,12 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.83.0: Подключение Б/У и trade-in рынка Казахстана (OLX.kz, Kaspi Объявления, Breezy.kz)
+
+- `scrapers/olx.py`, `scrapers/kaspi_obyav.py`, `scrapers/breezy.py`: подключены 3 площадки вторичного рынка с фильтрацией мусорных объявлений (цена < 5 000 ₸, скупка/ремонт/запчасти), извлечением города, `condition` (`USED` / `REFURBISHED`) и рассрочки Breezy.
+- `repositories/search_repo.py`: фильтр `condition=USED` теперь включает `('USED', 'REFURBISHED', 'OPEN_BOX')`.
+- `config.py`, `web/server.py`, `domain/adapter.py`: регистрация `olx`, `kaspi_obyav`, `breezy` (41–43 источники).
+- `tests/scrapers/test_used_markets.py`: контрактные тесты для OLX.kz, Kaspi Объявления и Breezy.kz.
+
 ## 20.12.2026 — 6.82.0: Второй слой безопасной склейки для смартфонов, планшетов и консолей
 
 - `domain/mpn_matcher.py`: добавлены `extract_strict_device_key()` и `find_device_model_merge_groups()` (строгое разделение модификаций `S26`/`S26+`, `Pro`/`Pro Max`, `eSIM`, `PS5 Slim`/`Pro`/`Digital`, защита от аксессуаров/бандлов и разброса цен > 1.8×).

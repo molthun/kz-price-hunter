@@ -399,7 +399,9 @@ class SearchRepository(BaseRepository):
         if condition:
             from domain.models import Condition
             norm_cond = Condition.normalize(condition)
-            if norm_cond != Condition.UNKNOWN:
+            if norm_cond == Condition.USED:
+                conditions.append("o.condition IN ('USED', 'REFURBISHED', 'OPEN_BOX')")
+            elif norm_cond != Condition.UNKNOWN:
                 conditions.append("o.condition = ?")
                 params.append(norm_cond)
 

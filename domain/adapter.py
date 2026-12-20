@@ -132,6 +132,12 @@ KNOWN_SELLER_MAPPINGS: Dict[str, Tuple[str, str, str]] = {
     "pulser": ("pulser", "Pulser", ChannelType.WEBSITE),
     "al-style": ("alstyle", "Al-Style", ChannelType.WEBSITE),
     "alstyle": ("alstyle", "Al-Style", ChannelType.WEBSITE),
+    "olx.kz": ("olx", "OLX.kz", ChannelType.WEBSITE),
+    "olx": ("olx", "OLX.kz", ChannelType.WEBSITE),
+    "kaspi объявления": ("kaspi_obyav", "Kaspi Объявления", ChannelType.WEBSITE),
+    "kaspi_obyav": ("kaspi_obyav", "Kaspi Объявления", ChannelType.WEBSITE),
+    "breezy.kz": ("breezy", "Breezy.kz", ChannelType.WEBSITE),
+    "breezy": ("breezy", "Breezy.kz", ChannelType.WEBSITE),
 }
 
 # Inverted mapping from config.SHOP_KEYS

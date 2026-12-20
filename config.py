@@ -61,6 +61,9 @@ SHOP_KEYS = {
     "french_house": "Французский Дом",
     "pulser": "Pulser",
     "alstyle": "Al-Style",
+    "olx": "OLX.kz",
+    "kaspi_obyav": "Kaspi Объявления",
+    "breezy": "Breezy.kz",
 }
 
 # Региональная политика источников (docs/REGIONAL_PRICING.md):
@@ -110,6 +113,9 @@ SHOP_REGIONAL_POLICY = {
     "french_house": {"mode": "single_price_kz", "scan_cities": ("Казахстан",), "target_cities": ("Казахстан",), "delivery_kz": True, "city_mechanism": "none"},
     "pulser": {"mode": "single_price_kz", "scan_cities": ("Алматы",), "target_cities": ("Казахстан",), "delivery_kz": True, "city_mechanism": "none"},
     "alstyle": {"mode": "single_price_kz", "scan_cities": ("Алматы",), "target_cities": ("Казахстан",), "delivery_kz": True, "city_mechanism": "none"},
+    "olx": {"mode": "single_price_kz", "scan_cities": ("Казахстан",), "target_cities": ("Казахстан",), "delivery_kz": False, "city_mechanism": "api:location"},
+    "kaspi_obyav": {"mode": "single_price_kz", "scan_cities": ("Казахстан",), "target_cities": ("Казахстан",), "delivery_kz": False, "city_mechanism": "html:meta"},
+    "breezy": {"mode": "single_price_kz", "scan_cities": ("Казахстан",), "target_cities": ("Казахстан",), "delivery_kz": True, "city_mechanism": "none"},
 }
 
 
@@ -1804,6 +1810,33 @@ ALSTYLE_CATEGORIES = [
     {"name": "Al-Style: 🌿 Садовая техника", "url": "https://al-style.kz/catalog/sadovaya_tekhnika/", "master": "garden", "max_pages": 10},
     {"name": "Al-Style: 📹 Системы безопасности", "url": "https://al-style.kz/catalog/sistemy_bezopasnosti/", "master": "electronics", "max_pages": 15},
     {"name": "Al-Style: 📷 Экшн-камеры и фото", "url": "https://al-style.kz/catalog/ekshn_kamery_i_aksessuary_dlya_fototekhniki/", "master": "photo", "max_pages": 10},
+]
+
+# 40. OLX.kz (olx.kz) — вторичный рынок Б/У электроники Казахстана
+OLX_CATEGORIES = [
+    {"name": "OLX: 📱 Смартфоны (Б/У)", "url": "https://www.olx.kz/api/v1/offers/?category_id=44", "master": "smartphones", "max_pages": 5},
+    {"name": "OLX: 💻 Компьютеры и ноутбуки (Б/У)", "url": "https://www.olx.kz/api/v1/offers/?category_id=38", "master": "pc_components", "max_pages": 5},
+    {"name": "OLX: 📱 Планшеты (Б/У)", "url": "https://www.olx.kz/api/v1/offers/?category_id=81", "master": "tablets", "max_pages": 4},
+    {"name": "OLX: 📺 Телевизоры (Б/У)", "url": "https://www.olx.kz/api/v1/offers/?category_id=75", "master": "tv", "max_pages": 4},
+    {"name": "OLX: 🎮 Игровые приставки (Б/У)", "url": "https://www.olx.kz/api/v1/offers/?category_id=101", "master": "consoles", "max_pages": 4},
+    {"name": "OLX: 🎧 Наушники и аудио (Б/У)", "url": "https://www.olx.kz/api/v1/offers/?category_id=404", "master": "audio", "max_pages": 4},
+]
+
+# 41. Kaspi Объявления (obyavleniya.kaspi.kz) — доска Б/У объявлений Казахстана
+KASPI_OBYAV_CATEGORIES = [
+    {"name": "Kaspi Объявления: 📱 Смартфоны (Б/У)", "url": "https://obyavleniya.kaspi.kz/elektronika/telefony/mobilnye-telefony/", "master": "smartphones", "max_pages": 5},
+    {"name": "Kaspi Объявления: 💻 Ноутбуки (Б/У)", "url": "https://obyavleniya.kaspi.kz/elektronika/computery/noutbuki/", "master": "laptops", "max_pages": 5},
+    {"name": "Kaspi Объявления: 🖥 ПК и комплектующие (Б/У)", "url": "https://obyavleniya.kaspi.kz/elektronika/computery/komplektuyushchie-dlya-pk-i-noutbukov/", "master": "pc_components", "max_pages": 5},
+    {"name": "Kaspi Объявления: 🖥 Мониторы (Б/У)", "url": "https://obyavleniya.kaspi.kz/elektronika/computery/monitory/", "master": "monitors", "max_pages": 4},
+    {"name": "Kaspi Объявления: 🎧 Наушники (Б/У)", "url": "https://obyavleniya.kaspi.kz/elektronika/audiotehnika/naushniki/", "master": "audio", "max_pages": 4},
+    {"name": "Kaspi Объявления: 📷 Фототехника (Б/У)", "url": "https://obyavleniya.kaspi.kz/elektronika/fototehnika/", "master": "photo", "max_pages": 4},
+]
+
+# 42. Breezy.kz (breezy.kz) — проверенная б/у и восстановленная техника с гарантией
+BREEZY_CATEGORIES = [
+    {"name": "Breezy: 📱 Смартфоны (Б/У с гарантией)", "url": "https://breezy.kz/smartphone/", "master": "smartphones", "max_pages": 12},
+    {"name": "Breezy: 💻 Ноутбуки (Б/У с гарантией)", "url": "https://breezy.kz/laptop/", "master": "laptops", "max_pages": 8},
+    {"name": "Breezy: 📱 Планшеты (Б/У с гарантией)", "url": "https://breezy.kz/tablet/", "master": "tablets", "max_pages": 5},
 ]
 
 # 36. Wildberries Казахстан (отключён решением владельца из-за антибот-защиты WBAAS)
