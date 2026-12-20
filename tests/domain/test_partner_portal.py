@@ -8,6 +8,7 @@ import unittest
 
 from domain.adapter import sync_legacy_product_to_v2
 from domain.partner_portal import (
+    build_google_sheet_csv_url,
     ensure_partner_schema,
     is_seller_owner,
     list_owner_claims,
@@ -17,6 +18,7 @@ from domain.partner_portal import (
     resolve_owner_claim,
     set_seller_visibility,
     submit_owner_claim,
+    verify_claim_automatically,
 )
 from repositories.schema_v2 import init_schema_v2
 
@@ -92,6 +94,44 @@ class TestPartnerPortal(unittest.TestCase):
         set_seller_visibility(conn, seller_id, visible=True)
         active_cnt2 = conn.execute("SELECT COUNT(*) FROM offers WHERE seller_id = ? AND is_active = 1", (seller_id,)).fetchone()[0]
         self.assertGreaterEqual(active_cnt2, 2)
+
+    def test_verify_code_and_google_sheet_url_validation(self):
+        from unittest.mock import MagicMock, patch
+
+        # Google Sheets URL conversion + SSRF protection
+        csv_url = build_google_sheet_csv_url("https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit#gid=12345")
+        self.assertEqual(csv_url, "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/export?format=csv&gid=12345")
+        with self.assertRaises(ValueError):
+            build_google_sheet_csv_url("http://127.0.0.1:35540/secret")
+        with self.assertRaises(ValueError):
+            build_google_sheet_csv_url("https://evil.example.com/spreadsheets/d/12345678901234567890")
+
+        # Автопроверка проверочного кода на сайте магазина
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        init_schema_v2(conn)
+        ensure_partner_schema(conn)
+        sync_legacy_product_to_v2(conn, {
+            "shop": "TestShop",
+            "shop_key": "testshop",
+            "id": "ts_1",
+            "title": "Ноутбук ASUS Zenbook 14",
+            "category": "Ноутбуки",
+            "url": "https://testshop.kz/item/1",
+            "price": 450000,
+            "city": "Алматы",
+        })
+        seller_id = conn.execute("SELECT id FROM sellers LIMIT 1").fetchone()[0]
+        claim = submit_owner_claim(conn, seller_id=seller_id, user_id="tg_999", claim_type="manage")
+        self.assertTrue(claim["verify_code"].startswith("KZPH-"))
+
+        fake_resp = MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.text = f"verification: {claim['verify_code']}"
+        with patch("domain.partner_portal.cffi_requests.get", return_value=fake_resp):
+            vr = verify_claim_automatically(conn, claim["id"], "tg_999")
+        self.assertTrue(vr["verified"])
+        self.assertTrue(is_seller_owner(conn, seller_id, "tg_999", is_admin=False))
 
 
 if __name__ == "__main__":

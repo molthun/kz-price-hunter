@@ -196,6 +196,15 @@
         </div>
       </div>
 
+      <div class="card">
+        <h2>📊 Вариант 3: Ссылка на Google Таблицу</h2>
+        <p class="muted">Откройте доступ «Все, у кого есть ссылка» (колонки: <code>Название; Цена; Город; NEW/USED; Ссылка</code>) — сервер скачает прайс автоматически.</p>
+        <div class="row" style="margin-top:10px;">
+          <input type="url" id="sheetUrlInput" placeholder="https://docs.google.com/spreadsheets/d/..." style="flex:1; min-width:260px;" />
+          <button class="btn btn-outline" onclick="runSheetImport()">Загрузить из Google Таблицы</button>
+        </div>
+      </div>
+
       <div id="previewCard" class="card" style="display:none;">
         <h2>Предпросмотр распознанных позиций (<span id="previewCount">0</span>)</h2>
         <table>
@@ -297,9 +306,13 @@
 
       const clEl = document.getElementById('claimsList');
       if (d.claims && d.claims.length) {
-        clEl.innerHTML = d.claims.map(c => `<div style="padding:6px 0; border-bottom:1px solid var(--border);">
-          <strong>${escapeHtml(c.seller_name)}</strong> · ${c.claim_type === 'opt_out' ? 'Удаление (Opt-out)' : 'Управление'} ·
-          <span class="badge ${c.status === 'approved' ? 'badge-ok' : (c.status === 'rejected' ? 'badge-off' : 'badge-warn')}">${escapeHtml(c.status)}</span>
+        clEl.innerHTML = d.claims.map(c => `<div style="padding:8px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>${escapeHtml(c.seller_name)}</strong> · ${c.claim_type === 'opt_out' ? 'Удаление (Opt-out)' : 'Управление'} ·
+            <span class="badge ${c.status === 'approved' ? 'badge-ok' : (c.status === 'rejected' ? 'badge-off' : 'badge-warn')}">${escapeHtml(c.status)}</span>
+            ${c.verify_code ? `<div class="muted" style="margin-top:4px;">Проверочный код: <code><strong>${escapeHtml(c.verify_code)}</strong></code> (вставьте на 2 мин в био Instagram, описание Telegram-канала или <code>/kzph-verify.txt</code> на сайте)</div>` : ''}
+          </div>
+          ${c.status === 'pending' && c.verify_code ? `<button class="btn btn-outline" style="padding:6px 12px; font-size:0.82rem;" onclick="verifyClaim('${escapeHtml(c.id)}')">✓ Проверить автоматически</button>` : ''}
         </div>`).join('');
       } else {
         clEl.textContent = 'Заявок пока нет.';
@@ -450,6 +463,38 @@
       loadSellerOffers();
     }
 
+    async function runSheetImport() {
+      const sid = currentSellerId();
+      if (!sid) return showMsg('importMsg', 'Сначала выберите подтверждённый магазин.', false);
+      const url = document.getElementById('sheetUrlInput').value.trim();
+      if (!url) return showMsg('importMsg', 'Вставьте ссылку на Google Таблицу.', false);
+      showMsg('importMsg', 'Загружаем Google Таблицу...', true);
+      const r = await fetch(`/api/v2/partner/sellers/${encodeURIComponent(sid)}/import-sheet`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, city: document.getElementById('importCity').value || 'Алматы' }),
+      });
+      const d = await r.json();
+      if (d.ok) {
+        renderPreview(d.items || []);
+        showMsg('importMsg', `Загружено позиций из Google Таблицы: ${(d.items || []).length}`, true);
+      } else {
+        showMsg('importMsg', d.error || 'Не удалось загрузить таблицу', false);
+      }
+    }
+
+    async function verifyClaim(claimId) {
+      showMsg('claimMsg', 'Проверяем код на сайте и в Telegram-канале магазина...', true);
+      const r = await fetch(`/api/v2/partner/claims/${encodeURIComponent(claimId)}/verify`, { method: 'POST' });
+      const d = await r.json();
+      if (d.ok && d.verified) {
+        showMsg('claimMsg', 'Код подтверждён автоматически! Доступ к магазину открыт.', true);
+        await loadOverview();
+      } else {
+        showMsg('claimMsg', d.hint || d.error || 'Код пока не найден.', false);
+      }
+    }
+
     async function submitClaim() {
       const r = await fetch('/api/v2/partner/claims', {
         method: 'POST',
@@ -463,7 +508,8 @@
       });
       const d = await r.json();
       if (d.ok) {
-        showMsg('claimMsg', 'Заявка отправлена администратору на проверку.', true);
+        const code = d.claim && d.claim.verify_code ? ` Ваш проверочный код: ${d.claim.verify_code}` : '';
+        showMsg('claimMsg', 'Заявка создана!' + code, true);
         await loadOverview();
       } else {
         showMsg('claimMsg', d.error || 'Нужно войти через Telegram, чтобы отправить заявку.', false);

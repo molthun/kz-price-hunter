@@ -2183,19 +2183,57 @@ async def process_telegram_update(session: aiohttp.ClientSession, token: str, up
     if photo_file_id and cmd not in ("/upload_price", "/прайс", "/price"):
         return
 
-    if cmd in ("/upload_price", "/прайс") or (photo_file_id and cmd == "/price"):
-        if not _is_telegram_admin(user_id, user):
-            await send_tg_message(session, token, chat_id, "🔒 Команда загрузки прайсов доступна только администраторам.", **kwargs)
+    if cmd in ("/upload_price", "/прайс") or (photo_file_id and cmd == "/price") or (cmd == "/price" and "\n" in text):
+        if _is_telegram_admin(user_id, user):
+            await set_tg_message_reaction(session, token, chat_id, message_id, "🧾")
+            await handle_price_upload_command(
+                session,
+                token,
+                chat_id,
+                user_id,
+                text,
+                photo_file_id=photo_file_id,
+                message_thread_id=thread_id,
+            )
             return
-        await set_tg_message_reaction(session, token, chat_id, message_id, "🧾")
-        await handle_price_upload_command(
-            session,
-            token,
-            chat_id,
-            user_id,
-            text,
-            photo_file_id=photo_file_id,
-            message_thread_id=thread_id,
+
+        # Подтверждённый владелец магазина из /partner может обновлять прайс ТОЛЬКО своего магазина
+        def _partner_publish():
+            from database import get_connection
+            from domain.partner_portal import list_partner_sellers, parse_text_or_csv_price_list, publish_partner_items
+            with get_connection() as conn:
+                owned = list_partner_sellers(conn, str(user_id), is_admin=False)
+                if not owned:
+                    return None
+                seller = owned[0]
+                body_txt = text.split("\n", 1)[1] if "\n" in text else ""
+                items = parse_text_or_csv_price_list(body_txt)
+                if not items:
+                    return {"seller_name": seller["name"], "published": 0, "empty": True}
+                res = publish_partner_items(conn, seller["id"], items)
+                return {"seller_name": seller["name"], **res}
+
+        p_res = await asyncio.to_thread(_partner_publish)
+        if p_res is None:
+            await send_tg_message(
+                session, token, chat_id,
+                "🔒 Загрузка прайсов доступна подтверждённым владельцам магазинов. Подайте заявку в Кабинете магазина (/partner).",
+                **kwargs,
+            )
+            return
+        if p_res.get("empty"):
+            await send_tg_message(
+                session, token, chat_id,
+                f"🧾 Магазин <b>{html.escape(p_res['seller_name'])}</b>. Отправьте прайс после команды с новой строки, например:\n"
+                "<code>/price\nApple iPhone 16 Pro 256GB — 540 000 ₸</code>\nИли загрузите скриншот сторис в /partner.",
+                **kwargs,
+            )
+            return
+        await set_tg_message_reaction(session, token, chat_id, message_id, "✅")
+        await send_tg_message(
+            session, token, chat_id,
+            f"✅ Прайс магазина <b>{html.escape(p_res['seller_name'])}</b> обновлён: опубликовано <b>{p_res.get('published', 0)}</b> позиций.",
+            **kwargs,
         )
         return
 

@@ -1143,6 +1143,7 @@
             <div>
               <strong>${escapeHtml(c.seller_name)}</strong> ·
               <span>${c.claim_type === 'opt_out' ? '🚫 Удаление (Opt-out)' : '🔑 Управление'}</span> ·
+              ${c.verify_code ? `<code><strong>${escapeHtml(c.verify_code)}</strong></code> · ` : ''}
               <span style="opacity:0.8;">${escapeHtml(c.user_label || c.user_id)} ${c.contact ? '(' + escapeHtml(c.contact) + ')' : ''}</span>
               ${c.comment ? '<div style="font-size:0.85em; opacity:0.8;">' + escapeHtml(c.comment) + '</div>' : ''}
             </div>

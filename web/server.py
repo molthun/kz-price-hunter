@@ -2665,6 +2665,62 @@ async def partner_submit_claim_handler(request):
         return web.json_response({"ok": False, "error": str(ve)}, status=400)
 
 
+@routes.post("/api/v2/partner/claims/{claim_id}/verify")
+@require_login
+async def partner_verify_claim_handler(request):
+    """Автоматическая проверка проверочного кода KZPH-XXXXXX на сайте магазина или в Telegram-канале."""
+    from domain.partner_portal import verify_claim_automatically
+
+    claim_id = request.match_info["claim_id"]
+    uid = _partner_user_id(request.get("user"))
+
+    def _run(conn):
+        res = verify_claim_automatically(conn, claim_id, uid)
+        conn.commit()
+        return res
+
+    try:
+        res = await asyncio.to_thread(_with_db, _run)
+        return web.json_response({"ok": True, **res})
+    except PermissionError as pe:
+        return web.json_response({"ok": False, "error": str(pe)}, status=403)
+    except ValueError as ve:
+        return web.json_response({"ok": False, "error": str(ve)}, status=400)
+
+
+@routes.post("/api/v2/partner/sellers/{seller_id}/import-sheet")
+@require_login
+async def partner_import_sheet_handler(request):
+    """Загрузка и разбор прайса из открытой Google Таблицы (docs.google.com/spreadsheets/d/...)."""
+    from domain.partner_portal import fetch_google_sheet_items, is_seller_owner, publish_partner_items
+
+    seller_id = request.match_info["seller_id"]
+    user = request.get("user")
+    uid = _partner_user_id(user)
+    admin_flag = is_admin(user)
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Ожидается JSON"}, status=400)
+
+    sheet_url = str(body.get("url") or "").strip()
+    city = str(body.get("city") or "Алматы").strip() or "Алматы"
+    do_publish = bool(body.get("publish"))
+
+    if not await asyncio.to_thread(_with_db, lambda c: is_seller_owner(c, seller_id, uid, is_admin=admin_flag)):
+        return web.json_response({"ok": False, "error": "Нет прав"}, status=403)
+
+    try:
+        items = await asyncio.to_thread(fetch_google_sheet_items, sheet_url, city)
+    except ValueError as ve:
+        return web.json_response({"ok": False, "error": str(ve)}, status=400)
+
+    if do_publish and items:
+        res = await asyncio.to_thread(_with_db, lambda c: publish_partner_items(c, seller_id, items, default_city=city))
+        return web.json_response({"ok": True, "items": items, **res})
+    return web.json_response({"ok": True, "items": items})
+
+
 @routes.get("/api/v2/admin/partner/claims")
 @require_admin
 async def admin_list_partner_claims_handler(request):

@@ -1,5 +1,12 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.86.0: Верификация владельцев (`KZPH-XXXXXX`), импорт Google Таблиц и `/price` для партнёров в Telegram-боте
+
+- `domain/partner_portal.py`: колонка `verify_code` (`KZPH-XXXXXX`), автопроверка кода на сайте (`/kzph-verify.txt`, главная) и в Telegram-канале (`t.me/s/<handle>`), безопасный импорт Google Таблиц (`build_google_sheet_csv_url`, `fetch_google_sheet_items`).
+- `web/server.py`, `web/templates/partner.html`, `web/templates/admin.html`: эндпоинты `/api/v2/partner/claims/{id}/verify` и `/api/v2/partner/sellers/{id}/import-sheet`, UI кода верификации и импорта Google Таблицы.
+- `telegram_bot.py`: доступ к обновлению прайса своего магазина по `/price` / `/прайс` для подтверждённых владельцев.
+- `tests/domain/test_partner_portal.py`: тесты автопроверки кода и валидации ссылок Google Таблиц (защита от SSRF).
+
 ## 20.12.2026 — 6.85.0: Кабинет магазина (`/partner`) — Opt-in/Opt-out, загрузка прайсов (Vision/текст/CSV) и модерация заявок
 
 - `domain/partner_portal.py`: таблица `seller_owner_claims`, проверка владения (`is_seller_owner`), заявки на управление/удаление (`submit_owner_claim`, `resolve_owner_claim`), переключение видимости (`set_seller_visibility` с флагом `opt_out`), парсер текстовых/CSV прайсов и публикация (`publish_partner_items`).

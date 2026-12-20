@@ -7,8 +7,12 @@ import hashlib
 import io
 import json
 import re
+import secrets
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
+
+from curl_cffi import requests as cffi_requests
 
 from domain.models import Condition, utc_now_iso
 from scrapers.base import price_value
@@ -21,6 +25,7 @@ CREATE TABLE IF NOT EXISTS seller_owner_claims (
     user_label TEXT DEFAULT '',
     claim_type TEXT NOT NULL DEFAULT 'manage',
     status TEXT NOT NULL DEFAULT 'pending',
+    verify_code TEXT DEFAULT '',
     contact TEXT DEFAULT '',
     comment TEXT DEFAULT '',
     created_at TEXT NOT NULL,
@@ -33,6 +38,13 @@ CREATE INDEX IF NOT EXISTS idx_seller_owner_claims_seller ON seller_owner_claims
 
 def ensure_partner_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(PARTNER_DDL)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(seller_owner_claims)").fetchall()}
+    if "verify_code" not in cols:
+        conn.execute("ALTER TABLE seller_owner_claims ADD COLUMN verify_code TEXT DEFAULT ''")
+
+
+def generate_verify_code() -> str:
+    return "KZPH-" + secrets.token_hex(3).upper()
 
 
 def is_seller_owner(conn: sqlite3.Connection, seller_id: str, user_id: str, is_admin: bool = False) -> bool:
@@ -67,12 +79,13 @@ def submit_owner_claim(
 
     now = utc_now_iso()
     cid = "claim_" + hashlib.sha256(f"{seller_id}:{user_id}:{ctype}:{now}".encode("utf-8")).hexdigest()[:16]
+    vcode = generate_verify_code()
     conn.execute(
         """
-        INSERT INTO seller_owner_claims (id, seller_id, user_id, user_label, claim_type, status, contact, comment, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
+        INSERT INTO seller_owner_claims (id, seller_id, user_id, user_label, claim_type, status, verify_code, contact, comment, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
         """,
-        (cid, seller_id, str(user_id), (user_label or "")[:120], ctype, (contact or "")[:200], (comment or "")[:500], now, now),
+        (cid, seller_id, str(user_id), (user_label or "")[:120], ctype, vcode, (contact or "")[:200], (comment or "")[:500], now, now),
     )
     return {
         "id": cid,
@@ -80,6 +93,7 @@ def submit_owner_claim(
         "seller_name": seller[1],
         "claim_type": ctype,
         "status": "pending",
+        "verify_code": vcode,
         "created_at": now,
     }
 
@@ -88,8 +102,8 @@ def list_owner_claims(conn: sqlite3.Connection, status: Optional[str] = None) ->
     ensure_partner_schema(conn)
     sql = """
         SELECT c.id, c.seller_id, s.name AS seller_name, s.slug AS seller_slug,
-               c.user_id, c.user_label, c.claim_type, c.status, c.contact, c.comment,
-               c.created_at, c.updated_at
+               c.user_id, c.user_label, c.claim_type, c.status, COALESCE(c.verify_code, ''),
+               c.contact, c.comment, c.created_at, c.updated_at
         FROM seller_owner_claims c
         JOIN sellers s ON s.id = c.seller_id
     """
@@ -103,10 +117,95 @@ def list_owner_claims(conn: sqlite3.Connection, status: Optional[str] = None) ->
         {
             "id": r[0], "seller_id": r[1], "seller_name": r[2], "seller_slug": r[3],
             "user_id": r[4], "user_label": r[5], "claim_type": r[6], "status": r[7],
-            "contact": r[8], "comment": r[9], "created_at": r[10], "updated_at": r[11],
+            "verify_code": r[8], "contact": r[9], "comment": r[10], "created_at": r[11], "updated_at": r[12],
         }
         for r in rows
     ]
+
+
+def verify_claim_automatically(conn: sqlite3.Connection, claim_id: str, user_id: str) -> Dict[str, Any]:
+    """Автоматически проверяет проверочный код KZPH-XXXXXX на сайте магазина или в его публичном Telegram-канале."""
+    ensure_partner_schema(conn)
+    row = conn.execute(
+        """
+        SELECT c.id, c.seller_id, c.user_id, c.status, COALESCE(c.verify_code, ''), s.domain
+        FROM seller_owner_claims c
+        JOIN sellers s ON s.id = c.seller_id
+        WHERE c.id = ?
+        """,
+        (claim_id,),
+    ).fetchone()
+    if not row:
+        raise ValueError("Заявка не найдена")
+    if str(row[2]) != str(user_id):
+        raise PermissionError("Чужая заявка")
+    if row[3] == "approved":
+        return {"verified": True, "via": "already_approved", "status": "approved"}
+    vcode = str(row[4] or "").strip()
+    if not vcode:
+        raise ValueError("У заявки отсутствует проверочный код")
+
+    urls_to_check: List[Tuple[str, str]] = []
+    domain = (row[5] or "").strip().lower()
+    if domain and "." in domain and not domain.startswith(("localhost", "127.", "10.", "192.168.")):
+        urls_to_check.append(("website_txt", f"https://{domain}/kzph-verify.txt"))
+        urls_to_check.append(("website_meta", f"https://{domain}/"))
+
+    ch_rows = conn.execute(
+        "SELECT channel_type, base_url FROM channels WHERE seller_id = ? AND base_url IS NOT NULL AND base_url != ''",
+        (row[1],),
+    ).fetchall()
+    for ctype, burl in ch_rows:
+        u = str(burl or "").strip()
+        if ctype == "telegram" or "t.me/" in u:
+            handle = u.rstrip("/").split("/")[-1].lstrip("@")
+            if handle and re.match(r"^[A-Za-z0-9_]{3,64}$", handle):
+                urls_to_check.append(("telegram_bio", f"https://t.me/s/{handle}"))
+
+    for via, url in urls_to_check:
+        try:
+            r = cffi_requests.get(url, impersonate="chrome124", timeout=8)
+            if r.status_code == 200 and vcode in (r.text or ""):
+                res = resolve_owner_claim(conn, claim_id, "approved")
+                return {"verified": True, "via": via, "status": res["status"]}
+        except Exception:
+            continue
+
+    return {
+        "verified": False,
+        "status": row[3],
+        "checked": len(urls_to_check),
+        "hint": "Код не найден на сайте/в Telegram-канале. Если вы разместили код в био Instagram — дождитесь подтверждения администратора.",
+    }
+
+
+_GSHEET_ID_RE = re.compile(r"https?://docs\.google\.com/spreadsheets/d/([a-zA-Z0-9_-]{15,80})")
+_GSHEET_GID_RE = re.compile(r"[#?&]gid=(\d+)")
+
+
+def build_google_sheet_csv_url(sheet_url: str) -> str:
+    """Преобразует публичную ссылку Google Таблицы в безопасный URL экспорта CSV (только docs.google.com)."""
+    url = (sheet_url or "").strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or parsed.hostname != "docs.google.com":
+        raise ValueError("Поддерживаются только публичные ссылки docs.google.com/spreadsheets/d/...")
+    m = _GSHEET_ID_RE.match(url)
+    if not m:
+        raise ValueError("Некорректная ссылка на Google Таблицу")
+    sid = m.group(1)
+    gid_m = _GSHEET_GID_RE.search(url)
+    gid = gid_m.group(1) if gid_m else "0"
+    return f"https://docs.google.com/spreadsheets/d/{sid}/export?format=csv&gid={gid}"
+
+
+def fetch_google_sheet_items(sheet_url: str, default_city: str = "Алматы") -> List[Dict[str, Any]]:
+    csv_url = build_google_sheet_csv_url(sheet_url)
+    r = cffi_requests.get(csv_url, impersonate="chrome124", timeout=15)
+    if r.status_code != 200:
+        raise ValueError(f"Google Таблица недоступна (HTTP {r.status_code}). Откройте доступ «Все, у кого есть ссылка».")
+    if len(r.content) > 2 * 1024 * 1024:
+        raise ValueError("Таблица слишком большая (> 2 МБ)")
+    return parse_text_or_csv_price_list(r.text, default_city=default_city)
 
 
 def resolve_owner_claim(conn: sqlite3.Connection, claim_id: str, decision: str) -> Dict[str, Any]:
