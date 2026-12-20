@@ -2197,42 +2197,101 @@ async def process_telegram_update(session: aiohttp.ClientSession, token: str, up
             )
             return
 
-        # Подтверждённый владелец магазина из /partner может обновлять прайс ТОЛЬКО своего магазина
-        def _partner_publish():
+        # Подтверждённый владелец магазина из /partner может обновлять прайс (текстом ИЛИ фото/скриншотом) ТОЛЬКО своего магазина
+        def _get_partner_seller():
             from database import get_connection
-            from domain.partner_portal import list_partner_sellers, parse_text_or_csv_price_list, publish_partner_items
+            from domain.partner_portal import list_partner_sellers
             with get_connection() as conn:
                 owned = list_partner_sellers(conn, str(user_id), is_admin=False)
-                if not owned:
-                    return None
-                seller = owned[0]
-                body_txt = text.split("\n", 1)[1] if "\n" in text else ""
-                items = parse_text_or_csv_price_list(body_txt)
-                if not items:
-                    return {"seller_name": seller["name"], "published": 0, "empty": True}
-                res = publish_partner_items(conn, seller["id"], items)
-                return {"seller_name": seller["name"], **res}
+                return owned[0] if owned else None
 
-        p_res = await asyncio.to_thread(_partner_publish)
-        if p_res is None:
+        partner_seller = await asyncio.to_thread(_get_partner_seller)
+        if not partner_seller:
             await send_tg_message(
                 session, token, chat_id,
                 "🔒 Загрузка прайсов доступна подтверждённым владельцам магазинов. Подайте заявку в Кабинете магазина (/partner).",
                 **kwargs,
             )
             return
+
+        body_txt = text.split("\n", 1)[1] if "\n" in text else ""
+        if photo_file_id:
+            await set_tg_message_reaction(session, token, chat_id, message_id, "🧾")
+            try:
+                from domain.seller_vision_upload import VisionUploadError, extract_seller_price_payload
+                from domain.telegram_price_upload import download_telegram_image
+                img_bytes = await download_telegram_image(session, token, photo_file_id)
+                extracted = await extract_seller_price_payload(
+                    image_bytes=img_bytes,
+                    caption_text=body_txt,
+                    default_city=partner_seller.get("city") or "Алматы",
+                )
+                vision_items = [
+                    {
+                        "title": it.get("title") or "",
+                        "price": int(it.get("price") or 0),
+                        "condition": it.get("condition") or "NEW",
+                        "city": it.get("city") or partner_seller.get("city") or "Алматы",
+                    }
+                    for it in (extracted.get("items") or [])
+                    if (it.get("title") and int(it.get("price") or 0) > 0)
+                ]
+            except VisionUploadError as ve:
+                await send_tg_message(session, token, chat_id, f"⚠️ {html.escape(str(ve))}", **kwargs)
+                return
+            except Exception:
+                await send_tg_message(
+                    session, token, chat_id,
+                    "⚠️ Не удалось распознать скриншот прайса. Попробуйте более чёткое фото или отправьте прайс текстом.",
+                    **kwargs,
+                )
+                return
+
+            if not vision_items:
+                await send_tg_message(
+                    session, token, chat_id,
+                    f"🧾 Магазин <b>{html.escape(partner_seller['name'])}</b>: на фото не найдено позиций с ценами. Попробуйте другое фото или текстовый прайс.",
+                    **kwargs,
+                )
+                return
+
+            def _publish_vision():
+                from database import get_connection
+                from domain.partner_portal import publish_partner_items
+                with get_connection() as conn:
+                    return publish_partner_items(conn, partner_seller["id"], vision_items)
+
+            p_res = await asyncio.to_thread(_publish_vision)
+            await set_tg_message_reaction(session, token, chat_id, message_id, "✅")
+            await send_tg_message(
+                session, token, chat_id,
+                f"✅ Скриншот распознан! Прайс магазина <b>{html.escape(partner_seller['name'])}</b> обновлён: опубликовано <b>{p_res.get('published', 0)}</b> позиций.",
+                **kwargs,
+            )
+            return
+
+        def _partner_publish_text():
+            from database import get_connection
+            from domain.partner_portal import parse_text_or_csv_price_list, publish_partner_items
+            items = parse_text_or_csv_price_list(body_txt)
+            if not items:
+                return {"published": 0, "empty": True}
+            with get_connection() as conn:
+                return publish_partner_items(conn, partner_seller["id"], items)
+
+        p_res = await asyncio.to_thread(_partner_publish_text)
         if p_res.get("empty"):
             await send_tg_message(
                 session, token, chat_id,
-                f"🧾 Магазин <b>{html.escape(p_res['seller_name'])}</b>. Отправьте прайс после команды с новой строки, например:\n"
-                "<code>/price\nApple iPhone 16 Pro 256GB — 540 000 ₸</code>\nИли загрузите скриншот сторис в /partner.",
+                f"🧾 Магазин <b>{html.escape(partner_seller['name'])}</b>. Отправьте прайс после команды с новой строки, например:\n"
+                "<code>/price\nApple iPhone 16 Pro 256GB — 540 000 ₸</code>\nИли пришлите <b>фото/скриншот сторис</b> с подписью <code>/price</code>!",
                 **kwargs,
             )
             return
         await set_tg_message_reaction(session, token, chat_id, message_id, "✅")
         await send_tg_message(
             session, token, chat_id,
-            f"✅ Прайс магазина <b>{html.escape(p_res['seller_name'])}</b> обновлён: опубликовано <b>{p_res.get('published', 0)}</b> позиций.",
+            f"✅ Прайс магазина <b>{html.escape(partner_seller['name'])}</b> обновлён: опубликовано <b>{p_res.get('published', 0)}</b> позиций.",
             **kwargs,
         )
         return

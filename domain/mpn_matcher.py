@@ -71,6 +71,35 @@ _XIAOMI_RE = re.compile(
     re.I,
 )
 _PS5_RE = re.compile(r"\b(?:playstation\s*5|ps\s*5)(?:\s*(pro|slim))?(?=$|[^a-zа-яё0-9])", re.I)
+_MACBOOK_RE = re.compile(
+    r"\bmacbook\s+(air|pro)\b.*?\b(13|14|15|16)(?:[.,]\d)?(?:\"|''|\s*дюйм|\s|$)",
+    re.I,
+)
+_MAC_CHIP_RE = re.compile(r"\b(m[1-5])(?:\s*(pro|max|ultra))?\b", re.I)
+_RAM_SSD_SLASH_RE = re.compile(r"\b(8|16|18|24|32|36|48|64)\s*/\s*(256|512|1024|2048)\s*(?:gb|гб)?\b", re.I)
+_RAM_EXPLICIT_RE = re.compile(r"\b(?:ram\s*|озу\s*)?(8|16|18|24|32|36|48|64)\s*(?:gb|гб)\b", re.I)
+_TV_DIAG_RE = re.compile(r"\b(24|32|40|42|43|48|50|55|58|65|70|75|77|83|85|86|98)\s*(?:\"|''|дюйм|inch)", re.I)
+_TV_MODEL_RE = re.compile(
+    r"\b((?:QE|UE|QA|UA|OLED|QNED|NANO|KD|XR|KDL|L\d{2}|SYA)\d{2}[A-Z0-9]{3,12})\b",
+    re.I,
+)
+_APPLIANCE_BRANDS = (
+    "lg", "samsung", "bosch", "beko", "haier", "midea", "atlant", "indesit",
+    "candy", "electrolux", "whirlpool", "gorenje", "hisense", "hansa", "weissgauff",
+    "dyson", "roborock", "dreame", "tefal", "karcher", "philips", "xiaomi",
+)
+_APPLIANCE_CODE_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,4}\d{2,5}[A-Za-z0-9-]{2,10})(?![A-Za-z0-9])")
+_VACUUM_SERIES_RE = re.compile(
+    r"\b(?:dyson\s+(v(?:8|10|11|12|15|16)(?:\s*(?:detect|slim|origin|absolute|submarine|outsize))?)"
+    r"|roborock\s+(s[78]|q\s*revo|q[578])(?:\s*(?:pro\s*ultra|maxv\s*ultra|maxv|plus|ultra|max|pro))?"
+    r"|dreame\s+(l10s|l20|l30|l40|x30|x40|x50|d10|z10|h12|h14)(?:\s*(?:pro\s*ultra|pro|ultra|plus|master))?)\b",
+    re.I,
+)
+_APPLIANCE_EXCLUDE_RE = re.compile(
+    r"(?i)(?:фильтр|мешок|мешки|насадк|щетк|щётк|шланг|тряпк|салфетк|ролик|запчаст|ремкомплект|"
+    r"уплотнител|полк[аи]\s+для|кронштейн|подставк|чехол|пульт|тэн\b|насос\s+слив|ремень\s+для|"
+    r"средство\s+для|таблетк|соль\s+для|порошок|капсул|ополаскивател)"
+)
 
 
 def extract_strict_device_key(title: str, category: str = "") -> Optional[str]:
@@ -119,6 +148,61 @@ def extract_strict_device_key(title: str, category: str = "") -> Optional[str]:
             var = (m.group(1) or "std").strip()
             dig = "digital" if ("digital" in low or "без дисковода" in low) else "disc"
             return f"sony:ps5_{var}_{dig}"
+
+    # 5. Apple MacBook (Air / Pro) — строгий ключ: серия + диагональ + чип + RAM + SSD
+    if "macbook" in low and any(w in cat_low or w in low for w in ("ноутбук", "laptop", "macbook")):
+        mm = _MACBOOK_RE.search(low)
+        mc = _MAC_CHIP_RE.search(low)
+        if mm and mc and storage and storage >= 256:
+            series = mm.group(1).lower()
+            diag = mm.group(2)
+            chip = (mc.group(1) + (mc.group(2) or "")).lower().replace(" ", "")
+            ram = None
+            ms = _RAM_SSD_SLASH_RE.search(low)
+            if ms:
+                ram = int(ms.group(1))
+            else:
+                ram_cands = [int(x.group(1)) for x in _RAM_EXPLICIT_RE.finditer(low) if int(x.group(1)) <= 64]
+                if ram_cands:
+                    ram = min(ram_cands)
+            if ram:
+                return f"apple:macbook_{series}_{diag}_{chip}:{ram}gb_{storage}gb"
+
+    # 6. Телевизоры (диагональ + точный модельный код, без регионального суффикса AUXCE/UXRU)
+    if any(w in cat_low or w in low for w in ("телевизор", "tv")) and not _APPLIANCE_EXCLUDE_RE.search(low):
+        mtv = _TV_MODEL_RE.search(t)
+        mdiag = _TV_DIAG_RE.search(low)
+        if mtv:
+            code = re.sub(r"(?:AUXCE|UXCE|UXRU|UXKZ|UXUA|XRU|XKZ|RU|KZ)$", "", mtv.group(1).upper())
+            if len(code) >= 6:
+                diag_part = mdiag.group(1) if mdiag else ""
+                return f"tv:{code.lower()}:{diag_part}"
+
+    # 7. Пылесосы (Dyson / Roborock / Dreame) — строгая серия
+    if any(w in cat_low or w in low for w in ("пылесос", "vacuum")) and not _APPLIANCE_EXCLUDE_RE.search(low):
+        mv = _VACUUM_SERIES_RE.search(low)
+        if mv:
+            norm = re.sub(r"\s+", "_", mv.group(0).strip().lower())
+            return f"vacuum:{norm}"
+
+    # 8. Крупная бытовая техника (стиральные машины, холодильники, посудомойки) — бренд + строгий заводской код
+    if any(w in cat_low or w in low for w in ("стиральн", "холодильник", "посудомо", "washing", "refrigerator", "dishwasher")) and not _APPLIANCE_EXCLUDE_RE.search(low):
+        brand_hit = next((b for b in _APPLIANCE_BRANDS if re.search(rf"\b{re.escape(b)}\b", low)), None)
+        if brand_hit:
+            for mc in _APPLIANCE_CODE_RE.finditer(t):
+                raw_code = mc.group(1).strip("-")
+                if len(raw_code) < 6 or _SPEC_TOKEN_RE.match(raw_code):
+                    continue
+                letters = sum(c.isalpha() for c in raw_code)
+                digits = sum(c.isdigit() for c in raw_code)
+                if letters >= 2 and digits >= 2 and not raw_code.islower():
+                    norm_code = re.sub(r"[^A-Z0-9]", "", raw_code.upper())
+                    kind_tag = (
+                        "wash" if ("стиральн" in cat_low or "стиральн" in low)
+                        else "fridge" if ("холодильник" in cat_low or "холодильник" in low)
+                        else "dish"
+                    )
+                    return f"appliance:{kind_tag}:{brand_hit}:{norm_code.lower()}"
 
     return None
 

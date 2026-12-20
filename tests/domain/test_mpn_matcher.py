@@ -124,6 +124,35 @@ class TestMpnMatcher(unittest.TestCase):
         self.assertIsNone(extract_strict_device_key("Чехол для Apple iPhone 17 Pro Max 512GB", "Аксессуары"))
         self.assertIsNone(extract_strict_device_key("Геймпад для PlayStation 5 Slim", "Аксессуары"))
 
+    def test_strict_device_key_laptops_tvs_and_appliances(self):
+        # MacBook Air 13 M3 16/512 склеивается между магазинами, но отделяется от 8/256
+        k_mb1 = extract_strict_device_key("Ноутбук Apple MacBook Air 13 M3 16/512GB Midnight", "Ноутбуки")
+        k_mb2 = extract_strict_device_key("Apple MacBook Air 13.6\" M3 16 ГБ SSD 512 ГБ Starlight", "Ноутбуки")
+        k_mb3 = extract_strict_device_key("Ноутбук Apple MacBook Air 13 M3 8/256GB Midnight", "Ноутбуки")
+        self.assertEqual(k_mb1, "apple:macbook_air_13_m3:16gb_512gb")
+        self.assertEqual(k_mb1, k_mb2)
+        self.assertNotEqual(k_mb1, k_mb3)
+
+        # Телевизоры: региональный суффикс AUXCE / UXKZ нормализуется
+        k_tv1 = extract_strict_device_key("Телевизор Samsung QE55Q60DAUXCE 55\" QLED 4K", "Телевизоры")
+        k_tv2 = extract_strict_device_key("LED телевизор Samsung 55\" QE55Q60D", "Телевизоры")
+        self.assertEqual(k_tv1, "tv:qe55q60d:55")
+        self.assertEqual(k_tv1, k_tv2)
+
+        # Пылесосы Dyson / Roborock и фильтр-расходник (должен отклоняться)
+        self.assertEqual(
+            extract_strict_device_key("Пылесос Dyson V15 Detect Absolute Yellow", "Пылесосы"),
+            extract_strict_device_key("Беспроводной пылесос Dyson V15 Detect Absolute", "Пылесосы"),
+        )
+        self.assertIsNone(extract_strict_device_key("Фильтр для пылесоса Dyson V15 Detect Absolute", "Пылесосы"))
+
+        # Стиральные машины: бренд + заводской код
+        self.assertEqual(
+            extract_strict_device_key("Стиральная машина LG F2V5HS0W 7 кг белый", "Стиральные машины"),
+            extract_strict_device_key("Стиральная машина с паром LG F2V5HS0W", "Стиральные машины"),
+        )
+        self.assertIsNone(extract_strict_device_key("Ремень для стиральной машины LG F2V5HS0W", "Стиральные машины"))
+
 
 if __name__ == "__main__":
     unittest.main()
