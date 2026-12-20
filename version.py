@@ -2,7 +2,7 @@
 KZ Price Hunter - Version Information
 """
 
-__version__ = "6.96.0"
+__version__ = "6.96.1"
 __app_name__ = "KZ Price Hunter"
 __release_date__ = "2026-12-20"
 __author__ = "Advanced Agentic Coding"

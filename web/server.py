@@ -1396,7 +1396,7 @@ async def search_v2_handler(request):
     import local_search
     req_ip = client_ip(request)
     browse_cache = getattr(getattr(request, "app", None), "get", lambda *_: None)("search_browse_cache")
-    if not query and phase not in ("preview", "final") and browse_cache is not None:
+    if phase != "final" and browse_cache is not None:
         cached_browse = browse_cache.get(preview_sig)
         if cached_browse is not None:
             return web.json_response(cached_browse, status=200)
@@ -1444,13 +1444,18 @@ async def search_v2_handler(request):
         )
         if local_search.enabled():
             from database import get_connection
-            def _context():
-                conn = get_connection()
-                try:
-                    return local_search.catalog_context(conn)
-                finally:
-                    conn.close()
-            categories = await asyncio.to_thread(_context)
+            cat_ctx_cache = getattr(getattr(request, "app", None), "get", lambda *_: None)("catalog_context_cache")
+            categories = cat_ctx_cache.get("default") if cat_ctx_cache is not None else None
+            if categories is None:
+                def _context():
+                    conn = get_connection()
+                    try:
+                        return local_search.catalog_context(conn)
+                    finally:
+                        conn.close()
+                categories = await asyncio.to_thread(_context)
+                if cat_ctx_cache is not None:
+                    cat_ctx_cache["default"] = categories
             # Толкование раскладки выбирается один раз по буквальным совпадениям каталога (LS-01)
             corrected = await asyncio.to_thread(local_search.choose_layout_query, arguments, attributes)
             if phase == "preview" and search_query and not resolved_barcode_info:
@@ -1492,7 +1497,7 @@ async def search_v2_handler(request):
             if resolved_barcode_info:
                 await _apply_barcode_matches(data, query, resolved_barcode_info)
             status_code = 500 if data.get('outcome') == 'ERROR' else 200
-            if status_code == 200 and not query and phase not in ("preview", "final") and browse_cache is not None:
+            if status_code == 200 and browse_cache is not None:
                 browse_cache[preview_sig] = data
             return web.json_response(data, status=status_code)
         resp = await asyncio.to_thread(_run_search_v2_sync, **arguments)
@@ -1506,7 +1511,7 @@ async def search_v2_handler(request):
         if resolved_barcode_info:
             await _apply_barcode_matches(data, query, resolved_barcode_info)
         status_code = 500 if getattr(resp, "outcome", None) == "ERROR" else 200
-        if status_code == 200 and not query and phase not in ("preview", "final") and browse_cache is not None:
+        if status_code == 200 and browse_cache is not None:
             browse_cache[preview_sig] = data
         return web.json_response(data, status=status_code)
     except Exception as e:
@@ -8153,6 +8158,8 @@ def create_app():
     _register_stats_cache(app["stats_cache"])
     app["search_browse_cache"] = BoundedTTLCache(maxsize=512, ttl=SEARCH_BROWSE_CACHE_TTL_SECONDS)
     _register_stats_cache(app["search_browse_cache"])
+    app["catalog_context_cache"] = BoundedTTLCache(maxsize=4, ttl=60)
+    _register_stats_cache(app["catalog_context_cache"])
     if ALLOW_DEV_LOGIN:
         print("[Auth] 🧑‍💻 Вход разработчика включен (локальный запуск): кнопка «Вход разработчика» в шапке, права администратора")
     elif not ADMIN_TELEGRAM_IDS:

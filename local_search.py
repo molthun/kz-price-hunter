@@ -920,7 +920,7 @@ fields=[{"key":"season","label":"Сезон"},{"key":"width","label":"Ширин
 "confidence":0.95,"attributes":{},"fields":[],"clarification":""}.
 Категории: ''' + prompt_cats + '\nЗапрос (JSON-строка): ' + json.dumps(effective_query, ensure_ascii=False)
         try:
-            raw = await call_local_api(prompt, base, model, api_key, timeout=18.0)
+            raw = await call_local_api(prompt, base, model, api_key, timeout=8.0)
             plan = clean_plan(raw, effective_query, categories)
             if plan is None:
                 if raw is None:
@@ -943,7 +943,7 @@ fields=[{"key":"season","label":"Сезон"},{"key":"width","label":"Ширин
                         'Существующие разделы: '+json.dumps([{k:c[k] for k in ('id','name')} for c in categories],ensure_ascii=False)+
                         '\nЗапрос: '+json.dumps(effective_query,ensure_ascii=False))
                     schema = await call_local_api(schema_prompt, base, model, api_key,
-                                                  timeout=min(8,18-(time.monotonic()-started)))
+                                                  timeout=min(4, 8 - (time.monotonic() - started)))
                     if isinstance(schema, dict):
                         merged = {**raw, 'fields': schema.get('fields', raw.get('fields', []))}
                         if isinstance(schema.get('search_query'), str) and schema['search_query'].strip():
