@@ -597,6 +597,7 @@ class SearchRepository(BaseRepository):
     def _build_model_facets(raw_facets: List[Any], category: Optional[str] = None) -> List[Dict[str, Any]]:
         """Нормализует фасеты моделей: исключает бренды/мусор и агрегирует видеокарты по каноническим названиям."""
         from catalog_classifier import canonical_gpu_model, _ALL_BRANDS_LOWER
+        from domain.adapter import _JUNK_MODELS_LOWER, _MODEL_AD_PREFIX_RE
 
         is_gpu_cat = category in ("gpus", "Видеокарты") if category else False
         model_counts: Dict[str, int] = {}
@@ -606,10 +607,11 @@ class SearchRepository(BaseRepository):
             if not val:
                 continue
             v_low = val.lower()
-            if v_low in _ALL_BRANDS_LOWER or v_low in {
-                "v8", "11350 04", "pc", "pro", "mini", "plus", "max", "ultra",
-                "gaming", "stand", "holder", "oc", "dual", "tuf", "rog"
-            }:
+            if (
+                v_low in _ALL_BRANDS_LOWER
+                or v_low in _JUNK_MODELS_LOWER
+                or _MODEL_AD_PREFIX_RE.match(val)
+            ):
                 continue
 
             if is_gpu_cat or any(k in v_low for k in ("rtx", "gtx", "radeon", "geforce", "arc")):

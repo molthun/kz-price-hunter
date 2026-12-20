@@ -64,6 +64,44 @@ _ACCESSORY_OTHER_RE = re.compile(
 _FOR_COMPAT_SPLIT_RE = re.compile(r"\bдля\b", re.I)
 
 
+_MODEL_AD_PREFIX_RE = re.compile(
+    r"^(?:срочно\s+продам|продам\s+срочно|продам|продаю|прода[её]тся|прода\b|срочно|отдам|куплю|обмен|торг)\s*[:\-–—.,!]*\s*",
+    re.I,
+)
+_JUNK_MODELS_LOWER = frozenset({
+    "продам", "продаю", "продается", "продаётся", "срочно", "куплю", "обмен", "отдам", "торг",
+    "оригинал", "новый", "новая", "новые", "б/у", "бу", "в идеальном состоянии", "в хорошем состоянии",
+    "подставка", "кронштейн", "накладка", "чехол", "бампер", "стекло", "пленка", "плёнка",
+    "кабель", "адаптер", "переходник", "ремешок", "амбушюры", "оперативная память", "озу",
+    "блок питания", "клавиатура", "мышь", "наушники", "монитор", "телевизор", "ноутбук",
+    "смартфон", "планшет", "принтер", "роутер", "игровой пк", "компьютер", "товар",
+    "v8", "11350 04", "pc", "pro", "mini", "plus", "max", "ultra", "gaming", "stand", "holder", "oc", "dual", "tuf", "rog",
+})
+_JUNK_BRANDS_LOWER = frozenset({
+    "no name", "noname", "none", "null", "other", "другое", "без бренда", "нет бренда", "не указан",
+    "продам", "срочно", "оригинал", "новый", "б/у",
+})
+
+
+def _clean_brand_and_model(brand: Optional[str], model: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    """Очищает бренд и модель от объявленческого мусора («Продам ...») и общих слов."""
+    clean_b = (brand or "").strip() or None
+    if clean_b and (len(clean_b) <= 1 or clean_b.casefold() in _JUNK_BRANDS_LOWER):
+        clean_b = None
+
+    clean_m = (model or "").strip() or None
+    if clean_m:
+        # Убираем объявленческие префиксы (иногда бывают двойные: «Срочно продам ...»)
+        for _ in range(2):
+            stripped = _MODEL_AD_PREFIX_RE.sub("", clean_m).strip(" -–—,:;.!|/")
+            if stripped == clean_m:
+                break
+            clean_m = stripped
+        if not clean_m or len(clean_m) <= 1 or clean_m.casefold() in _JUNK_MODELS_LOWER:
+            clean_m = None
+    return clean_b, clean_m
+
+
 def _guard_accessory_classification(
     title: str,
     category: str,
@@ -440,6 +478,7 @@ def prepare_legacy_offer_v2(
     clean_category, brand, model, item_kind = _guard_accessory_classification(
         title, clean_category, brand, model, item_kind
     )
+    brand, model = _clean_brand_and_model(brand, model)
 
     # 3. Canonical Product
     return {

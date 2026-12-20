@@ -422,6 +422,7 @@ def init_schema_v2(conn: sqlite3.Connection) -> None:
     # У прежних строк колонки пусты — для них остаётся только текущее предложение.
     for column in ("product_id", "seller_id", "channel_id", "condition", "city"):
         _ensure_column(conn, "offer_price_history", column, "TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_oph_product ON offer_price_history(product_id)")
 
     # SP30-05: Удаление неселективного индекса idx_offers_active (антипаттерн кардинальности)
     # и создание покрывающих индексов для коррелированного EXISTS в FTS поиске

@@ -1306,6 +1306,16 @@ SHOPKZ_CATEGORIES = [
     {"name": "Белый Ветер: Мыши (Уценка)", "url": "https://shop.kz/offers/myshi/utsenennyy-tovar/", "max_pages": 1, "master": "peripherals"},
     {"name": "Белый Ветер: Аудиотехника (Уценка)", "url": "https://shop.kz/offers/akusticheskie-sistemy-i-kolonki/utsenennyy-tovar/", "max_pages": 1, "master": "audio"},
     {"name": "Белый Ветер: ИБП и питание (Уценка)", "url": "https://shop.kz/offers/ibp-ups/ibp_utsenennyy_tovar/", "max_pages": 1, "master": "pc_components"},
+    {"name": "Белый Ветер: Телевизоры (Уценка)", "url": "https://shop.kz/offers/televizory/televizory-utsenennyy-tovar/", "max_pages": 1, "master": "tvs"},
+    {"name": "Белый Ветер: Холодильники (Уценка)", "url": "https://shop.kz/offers/kholodilniki/kholodilniki-utsenennyy-tovar/", "max_pages": 1, "master": "appliances"},
+    {"name": "Белый Ветер: Ультрабуки (Уценка)", "url": "https://shop.kz/offers/ultrabuki/utsenennyy-tovar/", "max_pages": 1, "master": "laptops"},
+    {"name": "Белый Ветер: Наушники (Уценка)", "url": "https://shop.kz/offers/naushniki-i-garnitury/utsenennyy-tovar/", "max_pages": 1, "master": "audio"},
+    {"name": "Белый Ветер: Электросамокаты (Уценка)", "url": "https://shop.kz/offers/elektrovelosipedy-i-samokaty/elektrosamokaty-utsenennyy-tovar/", "max_pages": 1, "master": "sport"},
+    {"name": "Белый Ветер: Компьютерные кресла (Уценка)", "url": "https://shop.kz/offers/kompyuternye-kresla/kompyuternye-kresla-utsenennyy-tovar/", "max_pages": 1, "master": "furniture"},
+    {"name": "Белый Ветер: Геймпады и рули (Уценка)", "url": "https://shop.kz/offers/dzhoystiki-ruli-geympady/utsenennyy-tovar/", "max_pages": 1, "master": "peripherals"},
+    {"name": "Белый Ветер: Экшн-камеры (Уценка)", "url": "https://shop.kz/offers/ekshn-kamery/ekshn-kamery-utsenennyy-tovar/", "max_pages": 1, "master": "photo_video"},
+    {"name": "Белый Ветер: Графические планшеты (Уценка)", "url": "https://shop.kz/offers/graficheskie-planshety/utsenennyy-tovar/", "max_pages": 1, "master": "peripherals"},
+    {"name": "Белый Ветер: Сетевое оборудование (Уценка)", "url": "https://shop.kz/offers/kommutatory-switch/kommutatory-utsenennyy-tovar/", "max_pages": 1, "master": "network"},
 ]
 
 # 3. Технодом (technodom.kz)

@@ -107,6 +107,24 @@ _RYZEN_CPU_RE = re.compile(r"\bryzen\s+[3579]\s+(\d{4}(?:x3d|xt|x|g|gt|f)?)\b", 
 _INTEL_CPU_RE = re.compile(r"\b(?:core\s+)?(i[3579]-\d{4,5}(?:ks|kf|k|f|t)?|ultra\s+[579]\s+\d{3}(?:kf|k|f)?)\b", re.I)
 _MONITOR_BRANDS = ("lg", "samsung", "asus", "msi", "aoc", "acer", "dell", "xiaomi", "benq", "philips", "viewsonic", "gigabyte", "lenovo", "hp", "iiyama")
 _MONITOR_CODE_RE = re.compile(r"(?<![A-Za-z0-9])((?:24|27|32|34|49|VG|PG|XG|MAG|MPG|G2|G3|G4|G5|G6|G7|S2|S3|U2|P2|Q2|C2|EX|GW|XL|VX|M2|M3)[A-Za-z0-9-]{4,14})(?![A-Za-z0-9])")
+_IPAD_RE = re.compile(r"\bipad\s*(pro|air|mini)?(?:\s*(1[0-3](?:\.\d)?|9|10|11))?(?=$|[^a-zа-яё0-9])", re.I)
+_GALAXY_TAB_RE = re.compile(r"\bgalaxy\s+tab\s+([as]\d{1,2})(?:\s*(ultra|plus|\+|fe))?(?=$|[^a-zа-яё0-9+])", re.I)
+_APPLE_WATCH_RE = re.compile(r"\bapple\s+watch\s*(ultra\s*[23]?|se\s*2?|series\s*(?:[789]|1[01])|s(?:[789]|1[01]))(?=$|[^a-zа-яё0-9])", re.I)
+_GALAXY_WATCH_RE = re.compile(r"\bgalaxy\s+watch\s*(ultra|[5678]\s*classic|[5678]|fe)(?=$|[^a-zа-яё0-9])", re.I)
+_WATCH_MM_RE = re.compile(r"\b(40|41|42|43|44|45|46|47|49)\s*(?:mm|мм)\b", re.I)
+_XBOX_RE = re.compile(r"\bxbox\s+series\s*([xs])(?=$|[^a-zа-яё0-9])", re.I)
+_SWITCH_RE = re.compile(r"\bnintendo\s+switch\s*(2|oled|lite)?(?=$|[^a-zа-яё0-9])", re.I)
+_STEAM_DECK_RE = re.compile(r"\bsteam\s+deck\s*(oled)?(?=$|[^a-zа-яё0-9])", re.I)
+_SSD_LINE_RE = re.compile(
+    r"\b(?:samsung\s+(990\s*pro|980\s*pro|970\s*evo\s*plus|870\s*evo|870\s*qvo|t7\s*shield|t7|t9)"
+    r"|kingston\s+(nv[23]|kc3000|fury\s*renegade|a400)"
+    r"|(?:wd|western\s+digital)\s*(?:black|blue|green)?\s*(sn850x|sn770|sn580|sn570|sn350)"
+    r"|crucial\s+(p3\s*plus|p3|p5\s*plus|t500|mx500|bx500)"
+    r"|adata\s+(?:xpg\s+)?(legend\s*960|legend\s*800|gammix\s*s70\s*blade|su650)"
+    r"|lexar\s+(nm790|nm620))\b",
+    re.I,
+)
+_SSD_CAP_RE = re.compile(r"\b(?:(240|250|256|480|500|512|960|1000|1024|2000|2048|4000|4096)\s*(?:gb|гб)|(1|2|4)\s*(?:tb|тб))\b", re.I)
 
 
 def extract_strict_device_key(title: str, category: str = "") -> Optional[str]:
@@ -253,6 +271,74 @@ def extract_strict_device_key(title: str, category: str = "") -> Optional[str]:
                 if letters >= 2 and digits >= 2 and not raw_code.islower():
                     norm_code = re.sub(r"[^A-Z0-9]", "", raw_code.upper())
                     return f"monitor:{mbrand}:{norm_code.lower()}"
+
+    # 12. Планшеты (Apple iPad / Samsung Galaxy Tab)
+    if any(w in cat_low or w in low for w in ("планшет", "tablet", "ipad", "galaxy tab")):
+        if "ipad" in low and storage and storage >= 64:
+            mi = _IPAD_RE.search(low)
+            if mi:
+                line = (mi.group(1) or "std").lower()
+                sz = (mi.group(2) or "").split(".")[0]
+                mc = _MAC_CHIP_RE.search(low)
+                chip = f"_{mc.group(1).lower()}" if mc else ""
+                conn_tag = "cell" if any(w in low for w in ("lte", "5g", "cellular")) else "wifi"
+                if line != "std" or sz in ("9", "10", "11"):
+                    return f"tablet:apple:ipad_{line}{sz}{chip}:{storage}gb:{conn_tag}"
+        if "galaxy tab" in low and storage and storage >= 64:
+            mt = _GALAXY_TAB_RE.search(low)
+            if mt:
+                series = mt.group(1).lower()
+                var = (mt.group(2) or "").lower().replace("+", "plus")
+                conn_tag = "cell" if any(w in low for w in ("lte", "5g")) else "wifi"
+                return f"tablet:samsung:tab_{series}_{var}:{storage}gb:{conn_tag}"
+
+    # 13. Смарт-часы (Apple Watch / Samsung Galaxy Watch)
+    if any(w in cat_low or w in low for w in ("смарт-час", "умные час", "smartwatch", "apple watch", "galaxy watch")):
+        mm_m = _WATCH_MM_RE.search(low)
+        mm_val = mm_m.group(1) if mm_m else ""
+        if "apple watch" in low:
+            mw = _APPLE_WATCH_RE.search(low)
+            if mw and mm_val:
+                ser = re.sub(r"\s+", "", mw.group(1).lower()).replace("series", "s")
+                conn_tag = "cell" if any(w in low for w in ("lte", "cellular")) else "gps"
+                return f"watch:apple:{ser}:{mm_val}mm:{conn_tag}"
+        if "galaxy watch" in low:
+            mw = _GALAXY_WATCH_RE.search(low)
+            if mw and mm_val:
+                ser = re.sub(r"\s+", "_", mw.group(1).strip().lower())
+                conn_tag = "lte" if "lte" in low else "bt"
+                return f"watch:samsung:{ser}:{mm_val}mm:{conn_tag}"
+
+    # 14. Игровые приставки (Xbox Series / Nintendo Switch / Steam Deck)
+    if any(w in cat_low or w in low for w in ("приставк", "консол", "xbox", "nintendo switch", "steam deck")):
+        if "xbox series" in low:
+            mx = _XBOX_RE.search(low)
+            if mx:
+                cap_part = f":{storage}gb" if storage and storage >= 512 else ""
+                dig = ":digital" if "digital" in low else ""
+                return f"console:xbox:series_{mx.group(1).lower()}{cap_part}{dig}"
+        if "nintendo switch" in low:
+            msw = _SWITCH_RE.search(low)
+            if msw:
+                var = (msw.group(1) or "std").lower()
+                return f"console:nintendo:switch_{var}"
+        if "steam deck" in low and storage and storage >= 256:
+            msd = _STEAM_DECK_RE.search(low)
+            if msd:
+                var = "oled" if msd.group(1) else "lcd"
+                return f"console:valve:steam_deck_{var}:{storage}gb"
+
+    # 15. SSD-накопители (Samsung / Kingston / WD / Crucial / ADATA / Lexar)
+    if any(w in cat_low or w in low for w in ("ssd", "накопител", "твердотельн")) and not any(w in low for w in ("ноутбук", "компьютер", "моноблок", "пк ")):
+        mssd = _SSD_LINE_RE.search(low)
+        mcap = _SSD_CAP_RE.search(low)
+        if mssd and mcap:
+            cap_gb = int(mcap.group(1)) if mcap.group(1) else int(mcap.group(2)) * 1000
+            if cap_gb in (1024, 2048, 4096):
+                cap_gb = (cap_gb // 1024) * 1000
+            norm_line = re.sub(r"\s+", "_", mssd.group(0).strip().lower()).replace("western_digital", "wd")
+            hs = ":heatsink" if any(w in low for w in ("heatsink", "радиатор")) else ""
+            return f"ssd:{norm_line}:{cap_gb}gb{hs}"
 
     return None
 

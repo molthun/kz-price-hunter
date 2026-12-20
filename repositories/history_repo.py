@@ -219,8 +219,8 @@ class HistoryRepository(BaseRepository):
         current = {col: f"o.{col}" for col in snapshot}
 
         h = snapshot
-        sql = f"""
-        SELECT
+        extra_sql = where_extra.format(**h)
+        select_cols = f"""
             {h['product_id']} AS product_id,
             o.id AS offer_id,
             {h['seller_id']} AS seller_id,
@@ -234,14 +234,26 @@ class HistoryRepository(BaseRepository):
             oph.price,
             oph.old_price,
             oph.observed_at
-        FROM offer_price_history oph
-        JOIN offers o ON o.id = oph.offer_id
-        LEFT JOIN sellers s ON s.id = {h['seller_id']}
-        LEFT JOIN channels c ON c.id = {h['channel_id']}
-        WHERE {h['product_id']} = ?{where_extra.format(**h)}
-        ORDER BY oph.observed_at ASC
         """
-        rows = [dict(r) for r in self.fetchall(sql, params)]
+        sql = f"""
+        SELECT * FROM (
+            SELECT {select_cols}
+            FROM offer_price_history oph
+            JOIN offers o ON o.id = oph.offer_id
+            LEFT JOIN sellers s ON s.id = {h['seller_id']}
+            LEFT JOIN channels c ON c.id = {h['channel_id']}
+            WHERE oph.product_id = ?{extra_sql}
+            UNION ALL
+            SELECT {select_cols}
+            FROM offers o
+            JOIN offer_price_history oph ON oph.offer_id = o.id
+            LEFT JOIN sellers s ON s.id = {h['seller_id']}
+            LEFT JOIN channels c ON c.id = {h['channel_id']}
+            WHERE o.product_id = ? AND oph.product_id IS NULL{extra_sql}
+        )
+        ORDER BY observed_at ASC
+        """
+        rows = [dict(r) for r in self.fetchall(sql, params + params)]
 
         # Fallback to current offer observations if historical snapshots are not yet recorded
         if not rows:
