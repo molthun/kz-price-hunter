@@ -309,7 +309,7 @@ def find_mpn_merge_groups(
                GROUP_CONCAT(DISTINCT s.slug) AS sellers,
                MIN(o.price) AS min_price
         FROM canonical_products cp
-        JOIN offers o ON o.product_id = cp.id AND o.is_active = 1
+        JOIN offers o ON o.product_id = cp.id AND o.is_active = 1 AND COALESCE(o.condition, 'NEW') = 'NEW'
         JOIN sellers s ON o.seller_id = s.id AND s.is_active = 1
         WHERE cp.canonical_key IS NOT NULL AND cp.canonical_key != ''
         GROUP BY cp.id
@@ -426,7 +426,7 @@ def find_device_model_merge_groups(
                GROUP_CONCAT(DISTINCT s.slug) AS sellers,
                MIN(o.price) AS min_price
         FROM canonical_products cp
-        JOIN offers o ON o.product_id = cp.id AND o.is_active = 1
+        JOIN offers o ON o.product_id = cp.id AND o.is_active = 1 AND COALESCE(o.condition, 'NEW') = 'NEW'
         JOIN sellers s ON o.seller_id = s.id AND s.is_active = 1
         WHERE cp.canonical_key IS NOT NULL AND cp.canonical_key != ''
         GROUP BY cp.id

@@ -13948,14 +13948,16 @@
       document.getElementById('detailProductTitle').textContent = prod.title || 'Товар';
       const condNoticeEl = document.getElementById('detailConditionNotice');
       if (condNoticeEl) {
-        const conds = new Set(offers.map(o => String(o.condition || 'NEW').toUpperCase()));
+        const conds = selected
+          ? new Set([String(selected.condition || 'NEW').toUpperCase()])
+          : new Set(offers.map(o => String(o.condition || 'NEW').toUpperCase()));
         if (conds.size > 0 && !conds.has('NEW')) {
           if (conds.has('OPEN_BOX')) {
-            condNoticeEl.innerHTML = '<strong>⚠️ Витринный образец / Уценка:</strong> товар не новый (возможны следы витрины, царапины, вскрытая упаковка или неполная комплектация). Точную причину уценки смотрите в блоке «Описание» ниже и на странице магазина.';
+            condNoticeEl.innerHTML = '<strong>⚠️ Витринный образец / Уценка:</strong> товар не новый (возможны следы витрины, царапины, вскрытая упаковка или неполная комплектация). Фотографии и причина уценки ниже — только от этого экземпляра.';
           } else if (conds.has('REFURBISHED')) {
             condNoticeEl.innerHTML = '<strong>♻️ Восстановленный товар (Trade-in / Refurbished):</strong> проверен и восстановлен продавцом. Уточняйте состояние и гарантию в описании и на странице магазина.';
           } else if (conds.has('USED')) {
-            condNoticeEl.innerHTML = '<strong>🔄 Товар Б/У:</strong> частное объявление. Внимательно проверяйте состояние, комплектацию и описание продавца перед покупкой.';
+            condNoticeEl.innerHTML = '<strong>🔄 Товар Б/У:</strong> частное объявление. Фотографии и описание — только от этого объявления. Проверяйте состояние перед покупкой.';
           }
           condNoticeEl.hidden = false;
         } else {
@@ -13963,7 +13965,11 @@
           condNoticeEl.innerHTML = '';
         }
       }
-      const initialImages = [prod.image_url, ...(data.offers || []).map(o => o.image_url)].filter(Boolean);
+      // Если открыто конкретное предложение (особенно уценка / Б/У) — показываем ТОЛЬКО его собственные фото,
+      // никогда не подмешивая стоковые фото других продавцов из склейки.
+      const initialImages = selected
+        ? [selected.image_url].filter(Boolean)
+        : [prod.image_url, ...(data.offers || []).map(o => o.image_url)].filter(Boolean);
       renderSourceGallery(initialImages);
 
       // Best price
@@ -14106,10 +14112,11 @@
       if(!productPhotoUrls.includes(url))return;
       productPhotoUrls=productPhotoUrls.filter(x=>x!==url);productPhotoIndex=Math.min(productPhotoIndex,Math.max(0,productPhotoUrls.length-1));productPhotoZoom=1;
       if (!productPhotoUrls.length && detailProductData) {
-        const fallbacks = [
-          detailProductData.product?.image_url,
-          ...(detailProductData.offers || []).map(o => o.image_url)
-        ].map(safeHttpUrl).filter(u => u && u !== url);
+        const selOff = detailProductData.selected_offer;
+        const fallbacks = (selOff
+          ? [selOff.image_url]
+          : [detailProductData.product?.image_url, ...(detailProductData.offers || []).map(o => o.image_url)]
+        ).map(safeHttpUrl).filter(u => u && u !== url);
         if (fallbacks.length) {
           productPhotoUrls = [...new Set(fallbacks)].slice(0, 12);
           productPhotoIndex = 0;
@@ -14238,11 +14245,14 @@
     }
     function renderSourceEvidence(evidence){
         renderSourceFacts(evidence.facts||[]);
-        const candidateImages = [
-          ...(evidence.images || []),
-          detailProductData?.product?.image_url,
-          ...(detailProductData?.offers || []).map(o => o.image_url)
-        ].filter(Boolean);
+        const selOff = detailProductData?.selected_offer;
+        const candidateImages = selOff
+          ? [...(evidence.images || []), selOff.image_url].filter(Boolean)
+          : [
+              ...(evidence.images || []),
+              detailProductData?.product?.image_url,
+              ...(detailProductData?.offers || []).map(o => o.image_url)
+            ].filter(Boolean);
         renderSourceGallery(candidateImages);
         renderDetailDescription(evidence.description||evidence.summary||'Описание пока не получено от магазина. Уточните сведения на странице источника.');
         document.getElementById('detailSourceStatus').textContent=evidence.status==='ready'?'Сведения со страницы магазина':'Сведения пока не подтверждены источником';
@@ -14359,7 +14369,9 @@
         if(data.source_evidence) {
           renderSourceEvidence(data.source_evidence);
         } else {
-          const fallbackImages = [prod.image_url, ...(offers || []).map(o => o.image_url)].filter(Boolean);
+          const fallbackImages = data.selected_offer
+            ? [data.selected_offer.image_url].filter(Boolean)
+            : [prod.image_url, ...(offers || []).map(o => o.image_url)].filter(Boolean);
           renderSourceGallery(fallbackImages);
         }
       }
@@ -14493,7 +14505,9 @@
         const ownContext = !!(detailProductData && detailProductData.selected_offer);
         const multipleOffers = offers.length > 1;
         if (!ownContext && multipleOffers && off.id) {
-          buyButtonHtml = `<a href="/offer/${escapeHtml(encodeURIComponent(off.id))}" class="btn-to-seller" onclick="navigateTo(event,this.getAttribute('href'))"><span>Выбрать предложение</span></a>`;
+          const isDefective = ['OPEN_BOX', 'USED', 'REFURBISHED'].includes(String(off.condition || 'NEW').toUpperCase());
+          const btnLbl = isDefective ? '📷 Фото и состояние' : 'Выбрать предложение';
+          buyButtonHtml = `<a href="/offer/${escapeHtml(encodeURIComponent(off.id))}" class="btn-to-seller" onclick="navigateTo(event,this.getAttribute('href'))"><span>${btnLbl}</span></a>`;
         } else if (canBuy) {
           buyButtonHtml = `<a href="${escapeHtml(off.url)}" target="_blank" rel="noopener noreferrer" class="btn-to-seller">
             <span>К продавцу</span> <span>↗</span>
