@@ -4930,6 +4930,35 @@ async def catalog_enrichment_background_worker(app):
             await asyncio.sleep(120.0)
 
 
+async def mpn_merge_background_worker(app):
+    """Фоновая безопасная склейка одинаковых товаров разных магазинов по парт-номеру (MPN)."""
+    from database import get_connection
+    from domain.mpn_matcher import run_mpn_merge_pass
+
+    await asyncio.sleep(90.0)
+    while True:
+        try:
+            def _step():
+                with get_connection() as conn:
+                    return run_mpn_merge_pass(conn, apply=True, max_groups=500, batch_size=50)
+
+            stats = await asyncio.to_thread(_step)
+            if stats.get("groups_processed", 0) > 0:
+                print(
+                    f"[MPNMerge] Склеено групп: {stats['groups_processed']}/{stats['groups_found']} "
+                    f"(перенесено предложений: {stats['offers_moved']})"
+                )
+                remaining = max(0, int(stats.get("groups_found", 0)) - int(stats.get("groups_processed", 0)))
+                await asyncio.sleep(60.0 if remaining > 0 else 1800.0)
+            else:
+                await asyncio.sleep(1800.0)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            print(f"[MPNMerge] Ошибка фоновой склейки: {type(e).__name__}: {e}")
+            await asyncio.sleep(300.0)
+
+
 def get_categories_overview():
     """Возвращает информацию обо всех мастер-категориях: количество товаров в базе, статус волн, магазины."""
     from database import get_connection
@@ -7155,6 +7184,7 @@ async def background_tasks(app):
         asyncio.create_task(category_ai_sort_background_worker(app)),
         asyncio.create_task(product_evidence_background_worker()),
         asyncio.create_task(catalog_enrichment_background_worker(app)),
+        asyncio.create_task(mpn_merge_background_worker(app)),
         asyncio.create_task(family_refresh_background_worker(app)),
         asyncio.create_task(freshness_reaper_background_worker(app)),
         asyncio.create_task(notification_worker()),
