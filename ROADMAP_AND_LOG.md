@@ -1,5 +1,10 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.87.0: Автозаполнение контактов/соцсетей 44 магазинов и таблица дозаполнения + экспорт CSV в `/admin`
+
+- Живая БД обогащена официальными данными с главных страниц магазинов: добавлено 54 канала (`Instagram`, `Telegram`, `WhatsApp`), 23 телефона, 3 БИН и домены `kaspi.kz`, `halykmarket.kz`, `market.forte.kz`.
+- `web/server.py`, `web/templates/admin.html`: добавлены эндпоинты `GET /api/v2/admin/sellers/incomplete`, `POST /api/v2/admin/sellers/{id}/quick-fill`, `GET /api/v2/admin/sellers/export-csv` и инлайн-таблица дозаполнения карточек магазинов в `/admin#shopsTool`.
+
 ## 20.12.2026 — 6.86.0: Верификация владельцев (`KZPH-XXXXXX`), импорт Google Таблиц и `/price` для партнёров в Telegram-боте
 
 - `domain/partner_portal.py`: колонка `verify_code` (`KZPH-XXXXXX`), автопроверка кода на сайте (`/kzph-verify.txt`, главная) и в Telegram-канале (`t.me/s/<handle>`), безопасный импорт Google Таблиц (`build_google_sheet_csv_url`, `fetch_google_sheet_items`).

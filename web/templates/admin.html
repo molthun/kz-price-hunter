@@ -410,6 +410,30 @@
         <div style="font-weight:700; margin-bottom:6px;">Заявки владельцев магазинов (Управление / Opt-out)</div>
         <div id="partnerClaimsList"></div>
       </div>
+      <details id="incompleteShopsBox" style="margin:10px 0 14px; padding:10px 12px; border:1px solid var(--border, #e2e8f0); border-radius:10px;">
+        <summary style="cursor:pointer; font-weight:700; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span>📋 Дозаполнение контактов и реквизитов магазинов (<span id="incompleteCount">…</span>)</span>
+          <a href="/api/v2/admin/sellers/export-csv" onclick="event.stopPropagation()" style="margin-left:auto; font-size:0.85em; font-weight:600; text-decoration:none;">📥 Скачать CSV (Google Таблицы / Excel)</a>
+        </summary>
+        <div style="overflow-x:auto; margin-top:10px;">
+          <table style="width:100%; border-collapse:collapse; font-size:0.84rem;">
+            <thead>
+              <tr>
+                <th style="text-align:left; padding:6px;">Магазин</th>
+                <th style="text-align:left; padding:6px;">Сайт</th>
+                <th style="text-align:left; padding:6px;">Телефон</th>
+                <th style="text-align:left; padding:6px;">БИН</th>
+                <th style="text-align:left; padding:6px;">Юрлицо</th>
+                <th style="text-align:left; padding:6px;">Instagram</th>
+                <th style="text-align:left; padding:6px;">Telegram</th>
+                <th style="text-align:left; padding:6px;">WhatsApp</th>
+                <th style="padding:6px;"></th>
+              </tr>
+            </thead>
+            <tbody id="incompleteShopsBody"></tbody>
+          </table>
+        </div>
+      </details>
       <div id="shopsList"></div>
       <div class="state" id="shopsState" role="status">Загрузка…</div>
     </section>
@@ -1120,6 +1144,7 @@
         state.className = 'state';
         state.textContent = data.sellers.length ? (data.total > data.sellers.length ? 'Показаны первые ' + data.sellers.length + '. Уточните поиск.' : '') : 'Магазины не найдены.';
         loadPartnerClaims();
+        loadIncompleteShops();
       } catch (error) {
         if (requestId !== shopReadId) return;
         state.className = 'state error';
@@ -1164,6 +1189,61 @@
       });
       loadPartnerClaims();
       loadShops();
+    }
+
+    async function loadIncompleteShops() {
+      const body = document.getElementById('incompleteShopsBody');
+      const cnt = document.getElementById('incompleteCount');
+      if (!body || !cnt) return;
+      try {
+        const r = await fetch('/api/v2/admin/sellers/incomplete?only_missing=1', { cache: 'no-store' });
+        if (!r.ok) return;
+        const d = await r.json();
+        const rows = d.sellers || [];
+        cnt.textContent = String(rows.length);
+        if (!rows.length) {
+          body.innerHTML = '<tr><td colspan="9" style="padding:8px; opacity:0.7;">Все карточки магазинов полностью заполнены!</td></tr>';
+          return;
+        }
+        const inp = (id, field, val, ph, w) =>
+          `<input data-sid="${escapeHtml(id)}" data-f="${field}" value="${escapeHtml(val || '')}" placeholder="${ph}" style="width:${w}px; padding:4px 6px; font-size:0.82rem; border:1px solid ${val ? '#cbd5e1' : '#f59e0b'}; border-radius:6px;" />`;
+        body.innerHTML = rows.map(s => `
+          <tr id="qf_${escapeHtml(s.id)}" style="border-bottom:1px solid var(--border, #e2e8f0);">
+            <td style="padding:5px 6px; font-weight:600; white-space:nowrap;">${escapeHtml(s.name)}</td>
+            <td style="padding:4px;">${inp(s.id, 'domain', s.domain, 'site.kz', 110)}</td>
+            <td style="padding:4px;">${inp(s.id, 'phone', s.phone, '+7...', 105)}</td>
+            <td style="padding:4px;">${inp(s.id, 'bin', s.bin, '12 цифр', 98)}</td>
+            <td style="padding:4px;">${inp(s.id, 'legal_name', s.legal_name, 'ТОО ...', 120)}</td>
+            <td style="padding:4px;">${inp(s.id, 'instagram', s.instagram, '@handle', 115)}</td>
+            <td style="padding:4px;">${inp(s.id, 'telegram', s.telegram, '@channel', 110)}</td>
+            <td style="padding:4px;">${inp(s.id, 'whatsapp', s.whatsapp, '+7...', 105)}</td>
+            <td style="padding:4px;"><button type="button" class="main" style="padding:4px 10px; font-size:0.8rem;" onclick="saveQuickFill('${escapeHtml(s.id)}', this)">Сохранить</button></td>
+          </tr>
+        `).join('');
+      } catch (e) {}
+    }
+
+    async function saveQuickFill(sellerId, btn) {
+      const tr = document.getElementById('qf_' + sellerId);
+      if (!tr) return;
+      const payload = {};
+      tr.querySelectorAll('input[data-f]').forEach(el => { payload[el.dataset.f] = el.value.trim(); });
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '…';
+      try {
+        const r = await fetch('/api/v2/admin/sellers/' + encodeURIComponent(sellerId) + '/quick-fill', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const d = await r.json();
+        btn.textContent = d.ok ? '✓' : 'Ошибка';
+        setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 1200);
+      } catch (e) {
+        btn.textContent = orig;
+        btn.disabled = false;
+      }
     }
 
     function addShopLink(value) {

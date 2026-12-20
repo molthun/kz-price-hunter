@@ -2753,6 +2753,142 @@ async def admin_resolve_partner_claim_handler(request):
         return web.json_response({"ok": False, "error": str(ve)}, status=400)
 
 
+def _load_sellers_completeness(conn) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT s.id, s.slug, s.name, COALESCE(s.domain, ''), COALESCE(s.phone, ''),
+               COALESCE(s.bin, ''), COALESCE(s.legal_name, ''), s.is_active
+        FROM sellers s
+        ORDER BY s.name ASC
+        """
+    ).fetchall()
+    ch_rows = conn.execute(
+        "SELECT seller_id, channel_type, COALESCE(base_url, '') FROM channels WHERE is_active = 1 AND channel_type IN ('instagram', 'telegram', 'whatsapp')"
+    ).fetchall()
+    ch_map: Dict[str, Dict[str, str]] = {}
+    for sid, ctype, burl in ch_rows:
+        if burl:
+            ch_map.setdefault(sid, {}).setdefault(ctype, burl)
+
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        sid, slug, name, dom, phone, bin_v, legal, active = r
+        chs = ch_map.get(sid, {})
+        ig = chs.get("instagram", "")
+        tg = chs.get("telegram", "")
+        wa = chs.get("whatsapp", "")
+        missing = [
+            label for label, val in (
+                ("Сайт", dom), ("Телефон", phone), ("БИН", bin_v),
+                ("Юрлицо", legal), ("Instagram", ig), ("Telegram", tg), ("WhatsApp", wa),
+            ) if not val
+        ]
+        out.append({
+            "id": sid, "slug": slug, "name": name, "is_active": bool(active),
+            "domain": dom, "phone": phone, "bin": bin_v, "legal_name": legal,
+            "instagram": ig, "telegram": tg, "whatsapp": wa,
+            "missing": missing,
+        })
+    return out
+
+
+@routes.get("/api/v2/admin/sellers/incomplete")
+@require_admin
+async def admin_sellers_incomplete_handler(request):
+    items = await asyncio.to_thread(_with_db, _load_sellers_completeness)
+    only_missing = request.query.get("only_missing", "1") != "0"
+    if only_missing:
+        items = [x for x in items if x["missing"]]
+    return web.json_response({"ok": True, "sellers": items, "total": len(items)})
+
+
+@routes.post("/api/v2/admin/sellers/{seller_id}/quick-fill")
+@require_admin
+async def admin_seller_quick_fill_handler(request):
+    """Быстрое дозаполнение реквизитов и соцсетей магазина из таблицы в /admin."""
+    import hashlib
+    from domain.models import utc_now_iso
+
+    seller_id = request.match_info["seller_id"]
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Ожидается JSON"}, status=400)
+
+    def _save(conn):
+        row = conn.execute("SELECT id, name FROM sellers WHERE id = ?", (seller_id,)).fetchone()
+        if not row:
+            raise ValueError("Магазин не найден")
+        now = utc_now_iso()
+        dom = str(body.get("domain") or "").strip().replace("https://", "").replace("http://", "").strip("/") or None
+        phone = str(body.get("phone") or "").strip()[:40] or None
+        bin_v = str(body.get("bin") or "").strip()[:20] or None
+        legal = str(body.get("legal_name") or "").strip()[:200] or None
+        conn.execute(
+            "UPDATE sellers SET domain = ?, phone = ?, bin = ?, legal_name = ?, updated_at = ? WHERE id = ?",
+            (dom, phone, bin_v, legal, now, seller_id),
+        )
+        for ctype in ("instagram", "telegram", "whatsapp"):
+            raw_url = str(body.get(ctype) or "").strip()
+            if not raw_url:
+                continue
+            if not raw_url.startswith("http"):
+                if ctype == "instagram":
+                    raw_url = "https://instagram.com/" + raw_url.lstrip("@")
+                elif ctype == "telegram":
+                    raw_url = "https://t.me/" + raw_url.lstrip("@")
+                elif ctype == "whatsapp":
+                    raw_url = "https://wa.me/" + "".join(ch for ch in raw_url if ch.isdigit())
+            ext = raw_url.rstrip("/").split("/")[-1]
+            existing = conn.execute(
+                "SELECT id FROM channels WHERE seller_id = ? AND channel_type = ? LIMIT 1",
+                (seller_id, ctype),
+            ).fetchone()
+            if existing:
+                conn.execute("UPDATE channels SET base_url = ?, external_store_id = ?, is_active = 1 WHERE id = ?", (raw_url, ext, existing[0]))
+            else:
+                cid = "chan_" + hashlib.sha256(f"{seller_id}:{ctype}:{ext}".encode("utf-8")).hexdigest()[:16]
+                conn.execute(
+                    "INSERT OR IGNORE INTO channels (id, seller_id, channel_type, name, external_store_id, base_url, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+                    (cid, seller_id, ctype, f"{row[1]} ({ctype})", ext, raw_url, now),
+                )
+        conn.commit()
+        return {"seller_id": seller_id}
+
+    try:
+        res = await asyncio.to_thread(_with_db, _save)
+        return web.json_response({"ok": True, **res})
+    except ValueError as ve:
+        return web.json_response({"ok": False, "error": str(ve)}, status=400)
+
+
+@routes.get("/api/v2/admin/sellers/export-csv")
+@require_admin
+async def admin_sellers_export_csv_handler(request):
+    """Экспорт всех магазинов и их контактов/соцсетей в CSV (готов для Google Таблиц / Excel)."""
+    import csv
+    import io
+
+    items = await asyncio.to_thread(_with_db, _load_sellers_completeness)
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["ID", "Slug", "Магазин", "Сайт", "Телефон", "БИН", "Юрлицо", "Instagram", "Telegram", "WhatsApp", "Не заполнено"])
+    for x in items:
+        w.writerow([
+            x["id"], x["slug"], x["name"], x["domain"], x["phone"],
+            x["bin"], x["legal_name"], x["instagram"], x["telegram"], x["whatsapp"],
+            ", ".join(x["missing"]),
+        ])
+    return web.Response(
+        body=buf.getvalue().encode("utf-8"),
+        headers={
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": 'attachment; filename="kzph_sellers_directory.csv"',
+        },
+    )
+
+
 @routes.post("/api/v2/partner/sellers/{seller_id}/visibility")
 @require_login
 async def partner_seller_visibility_handler(request):
