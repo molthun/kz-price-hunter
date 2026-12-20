@@ -1,5 +1,9 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.87.2: Догрузка описаний для OLX.kz, Breezy.kz, Pulser, Al-Style и Kari
+
+- `product_details.py`: добавлены `pulser.kz`, `al-style.kz`, `olx.kz`, `breezy.kz`, `kz.kari.com` в `STORE_DOMAINS` и извлечение `[data-cy="ad_description"]` для OLX.kz.
+
 ## 20.12.2026 — 6.87.1: Колонка множественных маркетплейсов в таблице дозаполнения и CSV
 
 - `web/server.py`, `web/templates/admin.html`: поддержка любого числа ссылок маркетплейсов (`kaspi`, `halyk`, `forte`, `marketplace`) через запятую в `quick-fill`, таблице `#incompleteShopsBox` и экспорте CSV.

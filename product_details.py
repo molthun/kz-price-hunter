@@ -29,7 +29,9 @@ STORE_DOMAINS = (
     "vkusmart.vmv.kz", "12.kz", "zeta.kz", "komfort.kz", "lemanapro.kz", "arbuz.kz",
     "masterok.kz", "magnum.kz", "intertop.kz", "marwin.kz", "meloman.kz", "i-teka.kz", "mebel.kz",
     "detmir.kz", "askona.kz", "zoomarket.kz", "planeta.kz", "kimex.kz", "europharma.kz",
-    "french-house.kz",
+    "french-house.kz", "kz.kari.com",
+    # Новые магазины и Б/У площадки (№39–43)
+    "pulser.kz", "al-style.kz", "olx.kz", "breezy.kz",
 )
 # Общий лимит внешней догрузки описаний (R-M05): перебор разных карточек не создаёт
 # неограниченную очередь запросов к магазинам
@@ -151,6 +153,15 @@ def extract_description(html: str, url: str, shop: str) -> str:
     from html_soup import make_soup
     soup = make_soup(html)
     host = (urlsplit(url).hostname or "").lower()
+
+    # 0. OLX.kz (описание Б/У объявления)
+    if host.endswith("olx.kz"):
+        desc_el = soup.select_one('[data-cy="ad_description"]')
+        if desc_el:
+            lines = [l for l in desc_el.get_text(separator="\n").splitlines() if l.strip() and l.strip().lower() != "описание"]
+            text = _clean("\n".join(lines))
+            if text:
+                return text
 
     # 1. Белый Ветер (shop.kz)
     if (host.endswith("shop.kz") and "dns-shop" not in host) or "Белый Ветер" in shop:
