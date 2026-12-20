@@ -37,14 +37,52 @@ Ask = Callable[[str], Awaitable[Optional[Dict[str, Any]]]]
 VERIFY_PROMPT = (
     "Ты эксперт по каталогам техники и потребительских товаров. Даны два названия товара из разных магазинов "
     "и результаты поиска в интернете по их артикулам или моделям. Определи, один ли это товар: та же модель "
-    "производителя и то же исполнение (объём памяти, диагональ, комплект). Цвет и упаковка (OEM/BOX) не важны, "
+    "производителя и то же исполнение (объём памяти, диагональ, ревизия, комплект). Цвет и упаковка (OEM/BOX) не важны, "
     "если остальное совпадает.\n"
-    "Опирайся на выдачу: совпадение артикула на странице производителя или магазина — сильное основание. "
-    "Если выдача не позволяет решить — same: null.\n"
+    "Правила решения:\n"
+    "1) Если в названиях явно разный объём памяти/накопителя (например 256 ГБ и 512 ГБ, 8 ГБ и 16 ГБ), "
+    "разная модель (S26 и S26+, Pro и Pro Max) или разная ревизия (V2 и V3) — смело ставь same: false и confidence: 0.95.\n"
+    "2) Для мониторов коммерческое округление 23.8\" и 24\" (или 27\" и 27.0\") при одинаковом коде модели — это один товар.\n"
+    "3) Опирайся на выдачу: при same: true обязательно скопируй в evidence 1–3 подходящие ссылки из выдачи "
+    "(дословно как даны). Совпадение точного артикула производителя в обоих названиях — сильное основание.\n"
+    "4) Если данных действительно не хватает — same: null.\n"
     "Ответь строго JSON: {\"same\": true|false|null, \"official_model\": \"модель по выдаче или null\", "
     "\"confidence\": число 0..1, \"evidence\": [\"ссылки из выдачи, на которых основан ответ\"], "
     "\"reason\": \"одна короткая фраза\"}"
 )
+
+
+def _norm_sku(fields: Optional[Dict[str, Any]]) -> str:
+    sku = _text((fields or {}).get("sku"))
+    cleaned = re.sub(r"[^A-Za-z0-9]", "", sku).upper()
+    return cleaned if len(cleaned) >= 5 and re.search(r"\d", cleaned) else ""
+
+
+def _has_identical_sku(fields_a: Optional[Dict[str, Any]], fields_b: Optional[Dict[str, Any]]) -> bool:
+    sa, sb = _norm_sku(fields_a), _norm_sku(fields_b)
+    return bool(sa and sb and sa == sb)
+
+
+def _is_hard_deterministic_conflict(
+    title_a: str, fields_a: Dict[str, Any], key_a: Optional[str],
+    title_b: str, fields_b: Dict[str, Any], key_b: Optional[str],
+    reason: str = "",
+) -> bool:
+    """Явный детерминированный конфликт (разный артикул, ревизия, объём памяти), который не требует
+    тратить SearXNG и GPU — сразу «разные» (с защитой от округления диагонали мониторов 23.8" ≈ 24")."""
+    import product_key
+    if not product_key.identities_conflict([(title_a, fields_a, key_a)], [(title_b, fields_b, key_b)]):
+        return False
+    prefix = (reason or "").split(":", 1)[0].strip().lower()
+    if prefix in ("incompatible_article", "revision_conflict"):
+        return True
+    # Проверка на явный конфликт объёма памяти/накопителя (ГБ/ТБ) при совпадении модели
+    cap_re = re.compile(r"(?iu)\b(\d+(?:[.,]\d+)?)\s*(?:gb|гб|tb|тб)\b")
+    caps_a = {m.group(0).lower().replace("гб", "gb").replace("тб", "tb").replace(" ", "") for m in cap_re.finditer(title_a or "")}
+    caps_b = {m.group(0).lower().replace("гб", "gb").replace("тб", "tb").replace(" ", "") for m in cap_re.finditer(title_b or "")}
+    if caps_a and caps_b and caps_a != caps_b and not (caps_a & caps_b):
+        return True
+    return False
 
 
 def _text(value: Any) -> str:
@@ -135,7 +173,12 @@ def build_prompt(title_a: str, title_b: str, results: Dict[str, List[Dict[str, s
     return VERIFY_PROMPT + "\n\n" + untrusted_block("\n".join(lines), "НАЗВАНИЯ_И_ВЫДАЧА")
 
 
-def parse_verdict(reply: Any, allowed_urls: List[str], min_confidence: float = MIN_CONFIDENCE) -> Dict[str, Any]:
+def parse_verdict(
+    reply: Any,
+    allowed_urls: List[str],
+    min_confidence: float = MIN_CONFIDENCE,
+    allow_same_without_evidence: bool = False,
+) -> Dict[str, Any]:
     """Ответ модели → вердикт. Неверный ответ, низкая уверенность или ответ без оснований из выдачи — «неясно»."""
     if not isinstance(reply, dict):
         return {"decision": UNKNOWN, "reason": "неверный ответ модели"}
@@ -149,9 +192,10 @@ def parse_verdict(reply: Any, allowed_urls: List[str], min_confidence: float = M
     official = _text(reply.get("official_model"))[:120] or None
     verdict = {"same": same if isinstance(same, bool) else None, "confidence": round(confidence, 2),
                "official_model": official, "evidence": evidence, "reason": _text(reply.get("reason"))[:200]}
-    # Ссылка нужна только для склейки. «Разные» ничего не меняет в каталоге, а разницу вроде
-    # «джинсы и лонгслив» видно по самим названиям, и выдача её подтверждать не обязана
-    if verdict["same"] is None or confidence < min_confidence or (verdict["same"] and not evidence):
+    # Ссылка нужна только для склейки (кроме случая точного совпадения артикула производителя в обоих названиях
+    # при уверенности >= 0.90). «Разные» ничего не меняет в каталоге, выдача её подтверждать не обязана.
+    same_allowed_by_sku = allow_same_without_evidence and verdict["same"] is True and confidence >= max(min_confidence, 0.9)
+    if verdict["same"] is None or confidence < min_confidence or (verdict["same"] and not evidence and not same_allowed_by_sku):
         verdict["decision"] = UNKNOWN
     else:
         verdict["decision"] = SAME if verdict["same"] else DIFFERENT
@@ -176,7 +220,8 @@ async def verify_pair(title_a: str, fields_a: Dict[str, Any], title_b: str, fiel
     if not urls:
         return {"decision": UNKNOWN, "reason": "поиск ничего не нашёл", "queries": queries, "transient": False}
     reply = await ask(build_prompt(title_a, title_b, results))
-    verdict = parse_verdict(reply, urls, min_confidence)
+    same_sku = _has_identical_sku(fields_a, fields_b)
+    verdict = parse_verdict(reply, urls, min_confidence, allow_same_without_evidence=same_sku)
     verdict["queries"] = queries
     # Модель выключена («AI выкл», игра), занята или не ответила — это не «нет оснований», а временный отказ
     verdict["transient"] = reply is None
@@ -297,6 +342,29 @@ async def process_disputed_queue_tick(
         return {"pair_hash": ph, "status": status, "reason": "no_fields"}
     fields_a, fields_b = item_a["fields"], item_b["fields"]
     sources = {"a": item_a["source"], "b": item_b["source"]}
+
+    # Детерминированный быстрый путь (v6.92.0): явный конфликт артикулов/ревизий/объёма памяти
+    # решается как «разные» мгновенно, не сжигая дневной лимит SearXNG и время локальной GPU.
+    cached_keys_pre = database.get_cached_canonical_keys_batch([title_a, title_b])
+    if _is_hard_deterministic_conflict(
+        title_a, fields_a, cached_keys_pre.get(title_a),
+        title_b, fields_b, cached_keys_pre.get(title_b),
+        reason=item.get("reason") or "",
+    ):
+        verdict = {
+            "same": False,
+            "decision": DIFFERENT,
+            "confidence": 0.99,
+            "official_model": None,
+            "evidence": [],
+            "reason": "Явный конфликт артикула, ревизии или объёма памяти",
+            "queries": [],
+            "deterministic": True,
+        }
+        database.save_pair_verdict(ph, title_a, title_b, verdict, "deterministic")
+        database.update_disputed_pair_status(ph, "resolved", "different")
+        return {"pair_hash": ph, "decision": DIFFERENT, "status": "resolved", "verdict": verdict,
+                "fields_source": sources}
 
     verdict = await verify_pair_cached(
         title_a, fields_a, title_b, fields_b,
