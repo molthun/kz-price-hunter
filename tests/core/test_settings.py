@@ -23,9 +23,11 @@ def changed_value(key, default):
         return type(default)(value)
     if isinstance(default, list):
         if key == "family_sizes":
-            return [{"name": "Ребёнок 1", "role": "child", "shoe": "28", "clothing": "", "height": "рост 104", "diaper": ""}]
+            return [{"name": "Ребёнок 1", "role": "child", "gender": "", "shoe": "28", "clothing": "", "bottom": "", "height": "рост 104", "diaper": ""}]
         return ["тест", "проверка"]
     if isinstance(default, dict):
+        if key == "body_measurements":
+            return {"chest": 98, "waist": 84, "hips": 98}
         if not default:                      # пустая карта по умолчанию (цены моделей): даём допустимую запись
             return {"gemini-2.5-flash": {"input": 0.3, "output": 2.5}}
         first = next(iter(default))
@@ -34,6 +36,8 @@ def changed_value(key, default):
     return {
         "preferred_shoe_size": "42",
         "preferred_clothing_size": "L",
+        "preferred_bottom_size": "W32",
+        "preferred_gender": "male",
         "preferred_kids_height": "рост 104",
     }.get(key, "changed")
 

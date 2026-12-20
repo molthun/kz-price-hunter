@@ -7355,9 +7355,17 @@
               <div class="profile-section-desc">Подсвечивает ваши размеры и размеры семьи в карточках обуви, одежды и детских товаров</div>
             </div>
           </div>
-          <div class="profile-sizes-grid">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <span style="font-size:0.82rem; font-weight:600; color:var(--text-muted);">Сетка размеров:</span>
+            <div id="profileGenderSwitch" style="display:inline-flex; gap:6px; flex-wrap:wrap;" role="radiogroup" aria-label="Пол для размерной сетки">
+              <button type="button" class="btn-outline profile-gender-btn" data-gender="male" onclick="setProfileGender('male')" style="padding:5px 12px; font-size:0.82rem; border-radius:8px; cursor:pointer;">👨 Мужская</button>
+              <button type="button" class="btn-outline profile-gender-btn" data-gender="female" onclick="setProfileGender('female')" style="padding:5px 12px; font-size:0.82rem; border-radius:8px; cursor:pointer;">👩 Женская</button>
+              <button type="button" class="btn-outline profile-gender-btn" data-gender="" onclick="setProfileGender('')" style="padding:5px 12px; font-size:0.82rem; border-radius:8px; cursor:pointer;">Не указана</button>
+            </div>
+          </div>
+          <div class="profile-sizes-grid" style="grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));">
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
-              Моя обувь (EU / стопа см)
+              Обувь (EU / стопа см)
               <select id="profileShoeSize" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой размер обуви">
                 <option value="">Не указан</option>
                 <option value="34">34 (21.5 см)</option><option value="34.5">34.5 (22 см)</option>
@@ -7376,41 +7384,15 @@
               </select>
             </label>
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
-              Моя одежда (INT / ГОСТ / EU / W)
-              <select id="profileClothingSize" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой размер одежды">
+              <span id="profileClothingLabel">Одежда / верх</span>
+              <select id="profileClothingSize" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой размер верхней одежды">
                 <option value="">Не указан</option>
-                <optgroup label="Международные (INT)">
-                  <option value="XXS">XXS (RU 40)</option><option value="XS">XS (RU 42)</option>
-                  <option value="S">S (RU 44–46)</option><option value="M">M (RU 46–48)</option>
-                  <option value="L">L (RU 48–50)</option><option value="XL">XL (RU 50–52)</option>
-                  <option value="XXL">XXL (RU 52–54)</option><option value="XXXL">XXXL (RU 54–56)</option>
-                  <option value="XXXXL">4XL (RU 56–58)</option><option value="5XL">5XL (RU 58–60)</option>
-                  <option value="6XL">6XL (RU 60–62)</option>
-                </optgroup>
-                <optgroup label="Российский / ГОСТ (RU)">
-                  <option value="RU 40">RU 40 (XXS)</option><option value="RU 42">RU 42 (XS)</option>
-                  <option value="RU 44">RU 44 (S)</option><option value="RU 46">RU 46 (S / M)</option>
-                  <option value="RU 48">RU 48 (M / L)</option><option value="RU 50">RU 50 (L / XL)</option>
-                  <option value="RU 52">RU 52 (XL / XXL)</option><option value="RU 54">RU 54 (XXL / 3XL)</option>
-                  <option value="RU 56">RU 56 (3XL / 4XL)</option><option value="RU 58">RU 58 (4XL / 5XL)</option>
-                  <option value="RU 60">RU 60 (5XL / 6XL)</option><option value="RU 62">RU 62 (6XL)</option>
-                </optgroup>
-                <optgroup label="Европейский (EU)">
-                  <option value="EU 34">EU 34 (RU 40)</option><option value="EU 36">EU 36 (RU 42)</option>
-                  <option value="EU 38">EU 38 (RU 44)</option><option value="EU 40">EU 40 (RU 46)</option>
-                  <option value="EU 42">EU 42 (RU 48)</option><option value="EU 44">EU 44 (RU 50)</option>
-                  <option value="EU 46">EU 46 (RU 52)</option><option value="EU 48">EU 48 (RU 54)</option>
-                  <option value="EU 50">EU 50 (RU 56)</option><option value="EU 52">EU 52 (RU 58)</option>
-                  <option value="EU 54">EU 54 (RU 60)</option><option value="EU 56">EU 56 (RU 62)</option>
-                </optgroup>
-                <optgroup label="Джинсы / пояс (W)">
-                  <option value="W28">W28 (RU 44 / S)</option><option value="W29">W29 (RU 44–46)</option>
-                  <option value="W30">W30 (RU 46 / M)</option><option value="W31">W31 (RU 46–48)</option>
-                  <option value="W32">W32 (RU 48 / L)</option><option value="W33">W33 (RU 48–50)</option>
-                  <option value="W34">W34 (RU 50 / XL)</option><option value="W36">W36 (RU 52 / XXL)</option>
-                  <option value="W38">W38 (RU 54 / 3XL)</option><option value="W40">W40 (RU 56 / 4XL)</option>
-                  <option value="W42">W42 (RU 58 / 5XL)</option>
-                </optgroup>
+              </select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
+              Брюки / джинсы (низ)
+              <select id="profileBottomSize" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой размер брюк и джинсов">
+                <option value="">Не указан</option>
               </select>
             </label>
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
@@ -7419,6 +7401,24 @@
                 class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой рост в см" />
             </label>
           </div>
+          <details id="profileMeasurementsDetails" style="margin-top:12px; border:1px solid var(--border-color); border-radius:10px; padding:8px 12px; background:var(--bg-subtle, rgba(148,163,184,0.05));">
+            <summary style="cursor:pointer; font-size:0.83rem; font-weight:600; color:var(--text-main);">📏 Не знаете свой размер? Рассчитать по меркам (грудь / талия / бёдра в см)</summary>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(135px, 1fr)); gap:8px; margin-top:10px;">
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
+                Обхват груди (см)
+                <input id="profileMeasureChest" type="number" min="60" max="170" step="1" placeholder="Напр.: 98" class="profile-city-dropdown" oninput="updateMeasurementHint()" onchange="onUserSizesChanged()" />
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
+                Обхват талии (см)
+                <input id="profileMeasureWaist" type="number" min="50" max="160" step="1" placeholder="Напр.: 84" class="profile-city-dropdown" oninput="updateMeasurementHint()" onchange="onUserSizesChanged()" />
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
+                Обхват бёдер (см)
+                <input id="profileMeasureHips" type="number" min="65" max="175" step="1" placeholder="Напр.: 98" class="profile-city-dropdown" oninput="updateMeasurementHint()" onchange="onUserSizesChanged()" />
+              </label>
+            </div>
+            <div id="profileMeasureResult" style="margin-top:8px; font-size:0.82rem; color:var(--text-muted); display:flex; align-items:center; gap:10px; flex-wrap:wrap;"></div>
+          </details>
           <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color);">
             <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
               <span style="font-size:0.86rem; font-weight:700; color:var(--text-main);">👨‍👩‍👧‍👦 Семья и дети (до 15 профилей)</span>
@@ -8362,25 +8362,41 @@
     function normalizeUserSizes(raw) {
       const src = raw && typeof raw === 'object' ? raw : {};
       const legacyKids = typeof src.kidsHeight === 'string' ? src.kidsHeight.trim().toLowerCase() : '';
+      const rawG = typeof src.gender === 'string' ? src.gender.trim().toLowerCase() : '';
+      const gender = (rawG === 'male' || rawG === 'female') ? rawG : '';
+      const rawM = src.measurements && typeof src.measurements === 'object' ? src.measurements : {};
+      const measurements = {};
+      ['chest', 'waist', 'hips'].forEach(k => {
+        const n = parseInt(rawM[k], 10);
+        if (Number.isFinite(n) && n >= 40 && n <= 200) measurements[k] = n;
+      });
       let family = [];
       if (Array.isArray(src.family)) {
-        family = src.family.slice(0, 15).map(m => ({
-          name: typeof m.name === 'string' ? m.name.trim().slice(0, 40) : '',
-          role: m.role === 'adult' ? 'adult' : 'child',
-          shoe: typeof m.shoe === 'string' ? m.shoe.trim() : '',
-          clothing: typeof m.clothing === 'string' ? m.clothing.trim().toUpperCase() : '',
-          height: typeof m.height === 'string' ? m.height.trim().toLowerCase() : '',
-          diaper: typeof m.diaper === 'string' ? m.diaper.trim() : '',
-        }));
+        family = src.family.slice(0, 15).map(m => {
+          const mg = typeof m.gender === 'string' ? m.gender.trim().toLowerCase() : '';
+          return {
+            name: typeof m.name === 'string' ? m.name.trim().slice(0, 40) : '',
+            role: m.role === 'adult' ? 'adult' : 'child',
+            gender: (mg === 'male' || mg === 'female') ? mg : '',
+            shoe: typeof m.shoe === 'string' ? m.shoe.trim() : '',
+            clothing: typeof m.clothing === 'string' ? m.clothing.trim().toUpperCase() : '',
+            bottom: typeof m.bottom === 'string' ? m.bottom.trim().toUpperCase() : '',
+            height: typeof m.height === 'string' ? m.height.trim().toLowerCase() : '',
+            diaper: typeof m.diaper === 'string' ? m.diaper.trim() : '',
+          };
+        });
       } else if (legacyKids) {
-        family = [{ name: 'Ребёнок 1', role: 'child', shoe: '', clothing: '', height: legacyKids, diaper: '' }];
+        family = [{ name: 'Ребёнок 1', role: 'child', gender: '', shoe: '', clothing: '', bottom: '', height: legacyKids, diaper: '' }];
       }
       const firstChild = family.find(m => m.role === 'child' && m.height);
       return {
+        gender: gender,
         shoe: typeof src.shoe === 'string' ? src.shoe.trim() : '',
         clothing: typeof src.clothing === 'string' ? src.clothing.trim().toUpperCase() : '',
+        bottom: typeof src.bottom === 'string' ? src.bottom.trim().toUpperCase() : '',
         ownHeight: typeof src.ownHeight === 'string' ? src.ownHeight.trim().toLowerCase() : '',
         kidsHeight: firstChild ? firstChild.height : legacyKids,
+        measurements: measurements,
         family: family,
       };
     }
@@ -8406,10 +8422,13 @@
       const owner = currentSizesOwner();
       try {
         const record = {
+          gender: userSizesState.gender,
           shoe: userSizesState.shoe,
           clothing: userSizesState.clothing,
+          bottom: userSizesState.bottom,
           ownHeight: userSizesState.ownHeight,
           kidsHeight: userSizesState.kidsHeight,
+          measurements: userSizesState.measurements,
           family: userSizesState.family,
         };
         if (owner) record.uid = owner;
@@ -8428,12 +8447,144 @@
           ? cached.sizes : normalizeUserSizes({});
       }
       return {
+        gender: userSizesState.gender || '',
         shoe: userSizesState.shoe,
         clothing: userSizesState.clothing,
+        bottom: userSizesState.bottom || '',
         ownHeight: userSizesState.ownHeight,
         kidsHeight: userSizesState.kidsHeight,
+        measurements: { ...(userSizesState.measurements || {}) },
         family: (userSizesState.family || []).map(m => ({ ...m })),
       };
+    }
+
+    function buildTopClothingOptionsHtml(gender, selected) {
+      const sel = String(selected || '').trim().toUpperCase();
+      let opts = [];
+      if (gender === 'male') {
+        opts = [
+          ['XS', 'XS (RU/EU 44)'], ['S', 'S (RU/EU 46)'], ['M', 'M (RU/EU 48)'],
+          ['L', 'L (RU/EU 50)'], ['XL', 'XL (RU/EU 52)'], ['XXL', 'XXL (RU/EU 54)'],
+          ['XXXL', '3XL (RU/EU 56)'], ['XXXXL', '4XL (RU/EU 58)'],
+          ['5XL', '5XL (RU/EU 60)'], ['6XL', '6XL (RU/EU 62)'],
+        ];
+      } else if (gender === 'female') {
+        opts = [
+          ['XXS', 'XXS (RU 40 / EU 34)'], ['XS', 'XS (RU 42 / EU 36)'], ['S', 'S (RU 44 / EU 38)'],
+          ['M', 'M (RU 46 / EU 40)'], ['L', 'L (RU 48 / EU 42)'], ['XL', 'XL (RU 50 / EU 44)'],
+          ['XXL', 'XXL (RU 52 / EU 46)'], ['XXXL', '3XL (RU 54 / EU 48)'], ['XXXXL', '4XL (RU 56 / EU 50)'],
+        ];
+      } else {
+        opts = [
+          ['XXS', 'XXS (RU 40)'], ['XS', 'XS (RU 42–44)'], ['S', 'S (RU 44–46)'],
+          ['M', 'M (RU 46–48)'], ['L', 'L (RU 48–50)'], ['XL', 'XL (RU 50–52)'],
+          ['XXL', 'XXL (RU 52–54)'], ['XXXL', '3XL (RU 54–56)'],
+          ['XXXXL', '4XL (RU 56–58)'], ['5XL', '5XL (RU 58–60)'], ['6XL', '6XL (RU 60–62)'],
+        ];
+      }
+      let html = '<option value="">Не указан</option>' + opts.map(([v, lbl]) =>
+        `<option value="${escapeHtml(v)}"${sel === v ? ' selected' : ''}>${escapeHtml(lbl)}</option>`
+      ).join('');
+      if (sel && !opts.some(([v]) => v === sel)) {
+        html += `<option value="${escapeHtml(sel)}" selected>${escapeHtml(sel)}</option>`;
+      }
+      return html;
+    }
+
+    function buildBottomOptionsHtml(gender, selected) {
+      const sel = String(selected || '').trim().toUpperCase();
+      const jeans = gender === 'female'
+        ? [
+            ['W24', 'W24 (RU 40 / XS)'], ['W25', 'W25 (RU 40–42)'], ['W26', 'W26 (RU 42 / XS)'],
+            ['W27', 'W27 (RU 44 / S)'], ['W28', 'W28 (RU 44–46 / S–M)'], ['W29', 'W29 (RU 46 / M)'],
+            ['W30', 'W30 (RU 48 / L)'], ['W31', 'W31 (RU 48–50)'], ['W32', 'W32 (RU 50 / XL)'],
+            ['W33', 'W33 (RU 52 / XXL)'], ['W34', 'W34 (RU 54 / 3XL)'],
+          ]
+        : [
+            ['W28', 'W28 (RU 44 / XS)'], ['W29', 'W29 (RU 44–46)'], ['W30', 'W30 (RU 46 / S)'],
+            ['W31', 'W31 (RU 46–48)'], ['W32', 'W32 (RU 48 / M)'], ['W33', 'W33 (RU 48–50)'],
+            ['W34', 'W34 (RU 50 / L)'], ['W36', 'W36 (RU 52 / XL)'], ['W38', 'W38 (RU 54 / XXL)'],
+            ['W40', 'W40 (RU 56 / 3XL)'], ['W42', 'W42 (RU 58 / 4XL)'],
+          ];
+      const ruList = gender === 'female'
+        ? [40, 42, 44, 46, 48, 50, 52, 54, 56]
+        : [44, 46, 48, 50, 52, 54, 56, 58, 60, 62];
+      const ruOpts = ruList.map(n => ['RU ' + n, gender === 'female' ? `RU ${n} (EU ${n - 6})` : `RU/EU ${n}`]);
+      return '<option value="">Не указан</option>' +
+        '<optgroup label="Джинсы (пояс W)">' +
+        jeans.map(([v, lbl]) => `<option value="${escapeHtml(v)}"${sel === v ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('') +
+        '</optgroup><optgroup label="Брюки / юбки (ГОСТ RU)">' +
+        ruOpts.map(([v, lbl]) => `<option value="${escapeHtml(v)}"${sel === v ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('') +
+        '</optgroup>';
+    }
+
+    function calcSizesFromMeasurements(gender, chest, waist, hips) {
+      const g = gender === 'female' ? 'female' : 'male';
+      const out = { top: '', topLabel: '', bottom: '', bottomLabel: '' };
+      if (chest >= 74 && chest <= 135) {
+        const ru = Math.max(g === 'female' ? 40 : 44, Math.min(g === 'female' ? 56 : 62, Math.round(chest / 2 / 2) * 2));
+        const mapM = { 44:'XS', 46:'S', 48:'M', 50:'L', 52:'XL', 54:'XXL', 56:'XXXL', 58:'XXXXL', 60:'5XL', 62:'6XL' };
+        const mapF = { 40:'XXS', 42:'XS', 44:'S', 46:'M', 48:'L', 50:'XL', 52:'XXL', 54:'XXXL', 56:'XXXXL' };
+        out.top = (g === 'female' ? mapF : mapM)[ru] || '';
+        if (out.top) {
+          out.topLabel = g === 'female' ? `${out.top} (RU ${ru} / EU ${ru - 6})` : `${out.top} (RU/EU ${ru})`;
+        }
+      }
+      if (g === 'female' && hips >= 84 && hips <= 128) {
+        const ruB = Math.max(40, Math.min(56, Math.round((hips - 8) / 2 / 2) * 2));
+        out.bottom = 'RU ' + ruB;
+        out.bottomLabel = `RU ${ruB} (EU ${ruB - 6})`;
+      } else if (waist >= 64 && waist <= 120) {
+        const w = Math.max(g === 'female' ? 24 : 28, Math.min(g === 'female' ? 34 : 42, Math.round(waist / 2.54)));
+        out.bottom = 'W' + w;
+        out.bottomLabel = `W${w}`;
+      }
+      return out;
+    }
+
+    function updateMeasurementHint() {
+      const resEl = document.getElementById('profileMeasureResult');
+      if (!resEl) return;
+      const chest = parseInt((document.getElementById('profileMeasureChest') || {}).value || '0', 10) || 0;
+      const waist = parseInt((document.getElementById('profileMeasureWaist') || {}).value || '0', 10) || 0;
+      const hips = parseInt((document.getElementById('profileMeasureHips') || {}).value || '0', 10) || 0;
+      const sz = getUserSizes();
+      if (!chest && !waist && !hips) {
+        resEl.innerHTML = 'Введите хотя бы обхват груди (для верха) или талии/бёдер (для низа) — подскажем ваш размер по ГОСТу.';
+        return;
+      }
+      const calc = calcSizesFromMeasurements(sz.gender || 'male', chest, waist, hips);
+      const parts = [];
+      if (calc.topLabel) parts.push('Верх: <b>' + escapeHtml(calc.topLabel) + '</b>');
+      if (calc.bottomLabel) parts.push('Низ: <b>' + escapeHtml(calc.bottomLabel) + '</b>');
+      if (!parts.length) {
+        resEl.innerHTML = 'Уточните мерки в сантиметрах (например, грудь 96, талия 82, бёдра 98).';
+        return;
+      }
+      const gNote = sz.gender ? '' : ' <span style="opacity:0.75;">(по мужской сетке — выберите «Женская» выше при необходимости)</span>';
+      resEl.innerHTML = `<span>По ГОСТу: ${parts.join(' · ')}${gNote}</span>` +
+        `<button type="button" class="btn-outline" style="padding:4px 10px; font-size:0.78rem; border-radius:7px; cursor:pointer;" onclick="applyCalculatedMeasurements()">✓ Подставить в профиль</button>`;
+    }
+
+    function applyCalculatedMeasurements() {
+      const chest = parseInt((document.getElementById('profileMeasureChest') || {}).value || '0', 10) || 0;
+      const waist = parseInt((document.getElementById('profileMeasureWaist') || {}).value || '0', 10) || 0;
+      const hips = parseInt((document.getElementById('profileMeasureHips') || {}).value || '0', 10) || 0;
+      const sz = getUserSizes();
+      const calc = calcSizesFromMeasurements(sz.gender || 'male', chest, waist, hips);
+      const clothEl = document.getElementById('profileClothingSize');
+      const botEl = document.getElementById('profileBottomSize');
+      if (clothEl && calc.top) clothEl.value = calc.top;
+      if (botEl && calc.bottom) botEl.value = calc.bottom;
+      onUserSizesChanged();
+    }
+
+    function setProfileGender(gender) {
+      const g = (gender === 'male' || gender === 'female') ? gender : '';
+      const cur = getUserSizes();
+      setUserSizesState({ ...cur, gender: g });
+      syncProfileSizesUI();
+      onUserSizesChanged();
     }
 
     function _optsHtml(list, selected, prefix = '', suffix = '') {
@@ -8451,51 +8602,31 @@
         box.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted);">Никого не добавлено — если покупаете только для себя, ничего лишнего заполнять не нужно.</div>';
         return;
       }
-      const kidHeights = [56,62,68,74,80,86,92,98,104,110,116,122,128,134,140,146,152,158,164,170];
       const kidShoes = [17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39];
       const adultShoes = ['34','34.5','35','35.5','36','36.5','37','37.5','38','38.5','39','39.5','40','40.5','41','41.5','42','42.5','43','43.5','44','44.5','45','45.5','46','47','48'];
-      const clothGroups = [
-        ['Международные (INT)', [
-          ['XXS','XXS (RU 40)'],['XS','XS (RU 42)'],['S','S (RU 44–46)'],['M','M (RU 46–48)'],
-          ['L','L (RU 48–50)'],['XL','XL (RU 50–52)'],['XXL','XXL (RU 52–54)'],['XXXL','XXXL (RU 54–56)'],
-          ['XXXXL','4XL (RU 56–58)'],['5XL','5XL (RU 58–60)'],['6XL','6XL (RU 60–62)'],
-        ]],
-        ['Российский / ГОСТ (RU)', [
-          ['RU 40','RU 40 (XXS)'],['RU 42','RU 42 (XS)'],['RU 44','RU 44 (S)'],['RU 46','RU 46 (S/M)'],
-          ['RU 48','RU 48 (M/L)'],['RU 50','RU 50 (L/XL)'],['RU 52','RU 52 (XL/XXL)'],['RU 54','RU 54 (XXL/3XL)'],
-          ['RU 56','RU 56 (3XL/4XL)'],['RU 58','RU 58 (4XL/5XL)'],['RU 60','RU 60 (5XL/6XL)'],['RU 62','RU 62 (6XL)'],
-        ]],
-        ['Европейский (EU)', [
-          ['EU 34','EU 34 (RU 40)'],['EU 36','EU 36 (RU 42)'],['EU 38','EU 38 (RU 44)'],['EU 40','EU 40 (RU 46)'],
-          ['EU 42','EU 42 (RU 48)'],['EU 44','EU 44 (RU 50)'],['EU 46','EU 46 (RU 52)'],['EU 48','EU 48 (RU 54)'],
-          ['EU 50','EU 50 (RU 56)'],['EU 52','EU 52 (RU 58)'],['EU 54','EU 54 (RU 60)'],['EU 56','EU 56 (RU 62)'],
-        ]],
-        ['Джинсы / пояс (W)', [
-          ['W28','W28 (RU 44)'],['W29','W29 (RU 44–46)'],['W30','W30 (RU 46)'],['W31','W31 (RU 46–48)'],
-          ['W32','W32 (RU 48)'],['W33','W33 (RU 48–50)'],['W34','W34 (RU 50)'],['W36','W36 (RU 52)'],
-          ['W38','W38 (RU 54)'],['W40','W40 (RU 56)'],['W42','W42 (RU 58)'],
-        ]],
-      ];
       const diapers = ['1 (2-5 кг)','2 (3-6 кг)','3 (4-9 кг)','4 (7-18 кг)','5 (11-25 кг)','6 (15+ кг)'];
 
       box.innerHTML = fam.map((m, idx) => {
         const isChild = m.role !== 'adult';
-        const icon = isChild ? '👶' : '🧑';
+        const icon = isChild ? '👶' : (m.gender === 'female' ? '👩' : (m.gender === 'male' ? '👨' : '🧑'));
         const hm = String(m.height || '').match(/(\d{2,3})/);
         const hNum = hm ? hm[1] : '';
-        const clothSelectHtml = '<option value="">Не указан</option>' + clothGroups.map(([grp, items]) =>
-          `<optgroup label="${escapeHtml(grp)}">` +
-          items.map(([v, lbl]) => `<option value="${escapeHtml(v)}"${m.clothing === v ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('') +
-          '</optgroup>'
-        ).join('');
+        const topHtml = buildTopClothingOptionsHtml(m.gender || '', m.clothing);
+        const botHtml = buildBottomOptionsHtml(m.gender || '', m.bottom);
         return `
           <div style="border:1px solid var(--border-color); border-radius:10px; padding:10px 12px; background:var(--bg-subtle, rgba(148,163,184,0.06));">
             <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
               <span>${icon}</span>
               <input type="text" value="${escapeHtml(m.name || (isChild ? 'Ребёнок ' + (idx + 1) : 'Взрослый ' + (idx + 1)))}" placeholder="Имя / роль" maxlength="40"
-                style="padding:5px 9px; border-radius:8px; border:1px solid var(--border-color); background:var(--bg-card); color:var(--text-main); font-size:0.84rem; font-weight:600; width:170px;"
+                style="padding:5px 9px; border-radius:8px; border:1px solid var(--border-color); background:var(--bg-card); color:var(--text-main); font-size:0.84rem; font-weight:600; width:165px;"
                 onchange="updateFamilySizeField(${idx}, 'name', this.value)" />
-              <span style="font-size:0.78rem; color:var(--text-muted);">${isChild ? 'Ребёнок' : 'Взрослый'}</span>
+              ${!isChild ? `
+                <select class="profile-city-dropdown" style="width:auto; padding:4px 8px; font-size:0.78rem;" onchange="updateFamilySizeField(${idx}, 'gender', this.value); renderFamilySizesList();">
+                  <option value=""${!m.gender ? ' selected' : ''}>Пол не указан</option>
+                  <option value="male"${m.gender === 'male' ? ' selected' : ''}>Мужская сетка</option>
+                  <option value="female"${m.gender === 'female' ? ' selected' : ''}>Женская сетка</option>
+                </select>
+              ` : '<span style="font-size:0.78rem; color:var(--text-muted);">Ребёнок</span>'}
               <button type="button" onclick="removeFamilySizeProfile(${idx})" title="Удалить профиль"
                 style="margin-left:auto; background:none; border:1px solid var(--border-color); color:var(--text-muted); border-radius:6px; padding:2px 8px; cursor:pointer; font-size:0.8rem;">✕</button>
             </div>
@@ -8520,8 +8651,12 @@
                   <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'shoe', this.value)">${_optsHtml(adultShoes, m.shoe)}</select>
                 </label>
                 <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
-                  Одежда (INT / ГОСТ / EU / W)
-                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'clothing', this.value)">${clothSelectHtml}</select>
+                  Одежда / верх
+                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'clothing', this.value)">${topHtml}</select>
+                </label>
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
+                  Брюки / джинсы (низ)
+                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'bottom', this.value)">${botHtml}</select>
                 </label>
                 <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
                   Рост (см)
@@ -8590,13 +8725,41 @@
       const sz = getUserSizes();
       const shoeEl = document.getElementById('profileShoeSize');
       const clothEl = document.getElementById('profileClothingSize');
+      const botEl = document.getElementById('profileBottomSize');
       const ownHEl = document.getElementById('profileOwnHeight');
+      const clothLbl = document.getElementById('profileClothingLabel');
+      document.querySelectorAll('#profileGenderSwitch .profile-gender-btn').forEach(btn => {
+        const active = (btn.dataset.gender || '') === (sz.gender || '');
+        btn.style.background = active ? 'var(--primary)' : '';
+        btn.style.color = active ? '#fff' : '';
+        btn.style.borderColor = active ? 'var(--primary)' : '';
+      });
+      if (clothLbl) {
+        clothLbl.textContent = sz.gender === 'male'
+          ? 'Одежда / верх (мужская)'
+          : (sz.gender === 'female' ? 'Одежда / верх (женская)' : 'Одежда / верх');
+      }
       if (shoeEl) shoeEl.value = sz.shoe || '';
-      if (clothEl) clothEl.value = sz.clothing || '';
+      if (clothEl) {
+        clothEl.innerHTML = buildTopClothingOptionsHtml(sz.gender || '', sz.clothing);
+        clothEl.value = sz.clothing || '';
+      }
+      if (botEl) {
+        botEl.innerHTML = buildBottomOptionsHtml(sz.gender || '', sz.bottom);
+        botEl.value = sz.bottom || '';
+      }
       if (ownHEl) {
         const m = String(sz.ownHeight || '').match(/(\d{2,3})/);
         ownHEl.value = m ? m[1] : '';
       }
+      const meas = sz.measurements || {};
+      const cEl = document.getElementById('profileMeasureChest');
+      const wEl = document.getElementById('profileMeasureWaist');
+      const hEl = document.getElementById('profileMeasureHips');
+      if (cEl) cEl.value = meas.chest || '';
+      if (wEl) wEl.value = meas.waist || '';
+      if (hEl) hEl.value = meas.hips || '';
+      updateMeasurementHint();
       renderFamilySizesList();
     }
 
@@ -8647,49 +8810,57 @@
         '<span class="card-sizes-label">Размеры:</span>' + chips + more + '</div>';
     }
 
-    const CLOTHING_GOST_MAP = {
-      'XXS': ['XXS', '40'],
-      'XS': ['XS', '42'],
-      'S': ['S', '44', '46'],
-      'M': ['M', '46', '48'],
-      'L': ['L', '48', '50'],
-      'XL': ['XL', '50', '52'],
-      'XXL': ['XXL', '52', '54'],
-      'XXXL': ['XXXL', '54', '56'],
-      'XXXXL': ['XXXXL', '4XL', '56', '58'],
-      '4XL': ['XXXXL', '4XL', '56', '58'],
-      '5XL': ['5XL', '58', '60'],
-      '6XL': ['6XL', '60', '62'],
-      'RU 40': ['40', 'XXS'], 'RU 42': ['42', 'XS'], 'RU 44': ['44', 'S'],
-      'RU 46': ['46', 'S', 'M'], 'RU 48': ['48', 'M', 'L'], 'RU 50': ['50', 'L', 'XL'],
-      'RU 52': ['52', 'XL', 'XXL'], 'RU 54': ['54', 'XXL', 'XXXL'],
-      'RU 56': ['56', 'XXXL', 'XXXXL'], 'RU 58': ['58', 'XXXXL', '5XL'],
-      'RU 60': ['60', '5XL', '6XL'], 'RU 62': ['62', '6XL'],
-      'EU 34': ['40', '34', 'XXS'], 'EU 36': ['42', '36', 'XS'], 'EU 38': ['44', '38', 'S'],
-      'EU 40': ['46', '40', 'S', 'M'], 'EU 42': ['48', '42', 'M', 'L'], 'EU 44': ['50', '44', 'L', 'XL'],
-      'EU 46': ['52', '46', 'XL', 'XXL'], 'EU 48': ['54', '48', 'XXL', 'XXXL'],
-      'EU 50': ['56', '50', 'XXXL', 'XXXXL'], 'EU 52': ['58', '52', 'XXXXL', '5XL'],
-      'EU 54': ['60', '54', '5XL', '6XL'], 'EU 56': ['62', '56', '6XL'],
-      'W28': ['W28', '28', '44', 'S'], 'W29': ['W29', '29', '44', '46', 'S'],
-      'W30': ['W30', '30', '46', 'M'], 'W31': ['W31', '31', '46', '48', 'M'],
-      'W32': ['W32', '32', '48', 'L'], 'W33': ['W33', '33', '48', '50', 'L'],
-      'W34': ['W34', '34', '50', 'XL'], 'W36': ['W36', '36', '52', 'XXL'],
-      'W38': ['W38', '38', '54', 'XXXL'], 'W40': ['W40', '40', '56', 'XXXXL'],
-      'W42': ['W42', '42', '58', '5XL'],
+    const CLOTHING_MAP_MALE = {
+      'XS': ['XS', '44'], 'S': ['S', '46'], 'M': ['M', '48'], 'L': ['L', '50'],
+      'XL': ['XL', '52'], 'XXL': ['XXL', '54'], 'XXXL': ['XXXL', '56'],
+      'XXXXL': ['XXXXL', '4XL', '58'], '5XL': ['5XL', '60'], '6XL': ['6XL', '62'],
+    };
+    const CLOTHING_MAP_FEMALE = {
+      'XXS': ['XXS', '40'], 'XS': ['XS', '42'], 'S': ['S', '44'], 'M': ['M', '46'],
+      'L': ['L', '48'], 'XL': ['XL', '50'], 'XXL': ['XXL', '52'],
+      'XXXL': ['XXXL', '54'], 'XXXXL': ['XXXXL', '4XL', '56'],
+    };
+    const CLOTHING_MAP_UNISEX = {
+      'XXS': ['XXS', '40'], 'XS': ['XS', '42', '44'], 'S': ['S', '44', '46'],
+      'M': ['M', '46', '48'], 'L': ['L', '48', '50'], 'XL': ['XL', '50', '52'],
+      'XXL': ['XXL', '52', '54'], 'XXXL': ['XXXL', '54', '56'],
+      'XXXXL': ['XXXXL', '4XL', '56', '58'], '5XL': ['5XL', '58', '60'], '6XL': ['6XL', '60', '62'],
     };
 
-    function expandClothingToGostSizes(rawCloth) {
+    function expandClothingToGostSizes(rawCloth, gender) {
       const c = String(rawCloth || '').trim().toUpperCase();
       if (!c) return [];
-      return CLOTHING_GOST_MAP[c] || [c];
+      const mRu = c.match(/^RU\s*(\d{2})$/);
+      if (mRu) return [mRu[1]];
+      const mEu = c.match(/^EU\s*(\d{2})$/);
+      if (mEu) return [mEu[1], String(parseInt(mEu[1], 10) + (gender === 'female' ? 6 : 0))];
+      const table = gender === 'male' ? CLOTHING_MAP_MALE : (gender === 'female' ? CLOTHING_MAP_FEMALE : CLOTHING_MAP_UNISEX);
+      return table[c] || CLOTHING_MAP_UNISEX[c] || [c];
+    }
+
+    function expandBottomToSizes(rawBottom) {
+      const b = String(rawBottom || '').trim().toUpperCase();
+      if (!b) return [];
+      const mRu = b.match(/^RU\s*(\d{2})$/);
+      if (mRu) return [mRu[1]];
+      const mW = b.match(/^W(\d{2})$/);
+      if (mW) return [b, mW[1]];
+      return [b];
     }
 
     function getSavedSizesList() {
       const s = getUserSizes();
-      const all = [s.shoe, ...expandClothingToGostSizes(s.clothing), ...expandHeightToGostSizes(s.ownHeight), s.kidsHeight];
+      const all = [
+        s.shoe,
+        ...expandClothingToGostSizes(s.clothing, s.gender),
+        ...expandBottomToSizes(s.bottom),
+        ...expandHeightToGostSizes(s.ownHeight),
+        s.kidsHeight,
+      ];
       (s.family || []).forEach(m => {
         if (m.shoe) all.push(m.shoe);
-        if (m.clothing) all.push(...expandClothingToGostSizes(m.clothing));
+        if (m.clothing) all.push(...expandClothingToGostSizes(m.clothing, m.gender));
+        if (m.bottom) all.push(...expandBottomToSizes(m.bottom));
         if (m.height) all.push(...expandHeightToGostSizes(m.height));
       });
       return [...new Set(all.filter(Boolean))];
@@ -8705,8 +8876,18 @@
       }
       if (kind === 'apparel') {
         const famHeights = fam.flatMap(m => expandHeightToGostSizes(m.height));
-        const famCloth = fam.flatMap(m => expandClothingToGostSizes(m.clothing));
-        return [...new Set([...expandClothingToGostSizes(s.clothing), ...expandHeightToGostSizes(s.ownHeight), s.kidsHeight, ...famCloth, ...famHeights].filter(Boolean))];
+        const famCloth = fam.flatMap(m => [
+          ...expandClothingToGostSizes(m.clothing, m.gender),
+          ...expandBottomToSizes(m.bottom),
+        ]);
+        return [...new Set([
+          ...expandClothingToGostSizes(s.clothing, s.gender),
+          ...expandBottomToSizes(s.bottom),
+          ...expandHeightToGostSizes(s.ownHeight),
+          s.kidsHeight,
+          ...famCloth,
+          ...famHeights,
+        ].filter(Boolean))];
       }
       return getSavedSizesList();
     }
@@ -8775,13 +8956,18 @@
       const hasCloth = Object.prototype.hasOwnProperty.call(src, 'preferred_clothing_size');
       const hasKids = Object.prototype.hasOwnProperty.call(src, 'preferred_kids_height');
       const hasFam = Object.prototype.hasOwnProperty.call(src, 'family_sizes');
-      if (!hasShoe && !hasCloth && !hasKids && !hasFam) return;
+      const hasGender = Object.prototype.hasOwnProperty.call(src, 'preferred_gender');
+      const hasBottom = Object.prototype.hasOwnProperty.call(src, 'preferred_bottom_size');
+      if (!hasShoe && !hasCloth && !hasKids && !hasFam && !hasGender && !hasBottom) return;
       // Сервер — источник истины вошедшего пользователя, в том числе пустые значения (очистка)
       setUserSizesState({
+        gender: hasGender ? String(src.preferred_gender || '') : '',
         shoe: hasShoe ? String(src.preferred_shoe_size || '') : '',
         clothing: hasCloth ? String(src.preferred_clothing_size || '') : '',
+        bottom: hasBottom ? String(src.preferred_bottom_size || '') : '',
         ownHeight: String(src.preferred_height || ''),
         kidsHeight: hasKids ? String(src.preferred_kids_height || '') : '',
+        measurements: (src.body_measurements && typeof src.body_measurements === 'object') ? src.body_measurements : {},
         family: hasFam && Array.isArray(src.family_sizes) ? src.family_sizes : undefined,
       });
       syncProfileSizesUI();
@@ -8798,10 +8984,13 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          preferred_gender: sizes.gender || '',
           preferred_shoe_size: sizes.shoe,
           preferred_clothing_size: sizes.clothing,
+          preferred_bottom_size: sizes.bottom || '',
           preferred_height: sizes.ownHeight || '',
           preferred_kids_height: sizes.kidsHeight || '',
+          body_measurements: sizes.measurements || {},
           family_sizes: sizes.family || [],
         }),
       }).then(async resp => {
@@ -8813,10 +9002,13 @@
 
     function queueUserSizesSave(sizes) {
       sizesSavePending = {
+        gender: sizes.gender || '',
         shoe: sizes.shoe,
         clothing: sizes.clothing,
+        bottom: sizes.bottom || '',
         ownHeight: sizes.ownHeight || '',
         kidsHeight: sizes.kidsHeight || '',
+        measurements: sizes.measurements || {},
         family: sizes.family || [],
       };
       if (!sizesSaveRunning) {
@@ -8841,13 +9033,24 @@
     async function onUserSizesChanged() {
       const shoeEl = document.getElementById('profileShoeSize');
       const clothEl = document.getElementById('profileClothingSize');
+      const botEl = document.getElementById('profileBottomSize');
       const ownHEl = document.getElementById('profileOwnHeight');
+      const cEl = document.getElementById('profileMeasureChest');
+      const wEl = document.getElementById('profileMeasureWaist');
+      const hEl = document.getElementById('profileMeasureHips');
       const stateEl = document.getElementById('profileSizesState');
       const cur = getUserSizes();
+      const measurements = {};
+      if (cEl && cEl.value) measurements.chest = parseInt(cEl.value, 10);
+      if (wEl && wEl.value) measurements.waist = parseInt(wEl.value, 10);
+      if (hEl && hEl.value) measurements.hips = parseInt(hEl.value, 10);
       const cacheSaved = setUserSizesState({
+        gender: cur.gender || '',
         shoe: shoeEl ? String(shoeEl.value || '') : cur.shoe,
         clothing: clothEl ? String(clothEl.value || '') : cur.clothing,
+        bottom: botEl ? String(botEl.value || '') : cur.bottom,
         ownHeight: ownHEl ? String(ownHEl.value || '') : cur.ownHeight,
+        measurements: Object.keys(measurements).length ? measurements : (cur.measurements || {}),
         family: cur.family || [],
       });
       const payload = getUserSizes();

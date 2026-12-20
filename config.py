@@ -437,8 +437,11 @@ USER_DEFAULTS = {
     "search_default_sort": "price_asc",
     "preferred_shoe_size": "",
     "preferred_clothing_size": "",
+    "preferred_bottom_size": "",
+    "preferred_gender": "",
     "preferred_kids_height": "",
     "preferred_height": "",
+    "body_measurements": {},
     "family_sizes": [],
 
     # Магазины в ленте алертов и уведомлениях
@@ -645,7 +648,7 @@ def _read_settings_file():
 
 # Настройки-словари, у которых ключи задаёт владелец, а не код: сюда нельзя применять правило
 # «оставить только ключи по умолчанию», иначе сохранённое значение исчезает при чтении.
-FREEFORM_DICT_SETTINGS = ("ai_model_prices",)
+FREEFORM_DICT_SETTINGS = ("ai_model_prices", "body_measurements")
 
 
 def _merge(defaults, data):
@@ -986,10 +989,12 @@ def validate_user_settings(new_settings, current=None):
     """Личные настройки: типы, диапазоны и согласованность с уже сохранёнными (мин. цена ≤ макс.)."""
     has_family_sizes = isinstance(new_settings, dict) and "family_sizes" in new_settings
     raw_family_sizes = new_settings.get("family_sizes") if has_family_sizes else None
+    has_measurements = isinstance(new_settings, dict) and "body_measurements" in new_settings
+    raw_measurements = new_settings.get("body_measurements") if has_measurements else None
     if isinstance(new_settings, dict):
         new_settings = {
             k: v for k, v in new_settings.items()
-            if k not in SERVER_MANAGED_USER_KEYS and k != "family_sizes"
+            if k not in SERVER_MANAGED_USER_KEYS and k not in ("family_sizes", "body_measurements")
         }
     clean = _validate(new_settings, USER_DEFAULTS)
     if "preferred_shoe_size" in clean:
@@ -1042,8 +1047,28 @@ def validate_user_settings(new_settings, current=None):
             if len(heights) != 1:
                 raise ValueError("Некорректный рост ребёнка")
             clean["preferred_kids_height"] = heights[0]
+    if "preferred_gender" in clean:
+        g = str(clean["preferred_gender"] or "").strip().lower()
+        clean["preferred_gender"] = g if g in ("male", "female") else ""
+    if "preferred_bottom_size" in clean:
+        clean["preferred_bottom_size"] = str(clean["preferred_bottom_size"] or "").strip().upper()[:16]
     if "preferred_height" in clean:
         clean["preferred_height"] = str(clean["preferred_height"] or "").strip()[:16]
+    if has_measurements:
+        if not isinstance(raw_measurements, dict):
+            raise ValueError("Некорректные мерки тела")
+        sanitized_m = {}
+        for mkey in ("chest", "waist", "hips"):
+            v = raw_measurements.get(mkey)
+            if v in (None, "", 0, "0"):
+                continue
+            try:
+                iv = int(round(float(v)))
+            except (TypeError, ValueError):
+                raise ValueError("Мерки тела должны быть числами в сантиметрах")
+            if 40 <= iv <= 200:
+                sanitized_m[mkey] = iv
+        clean["body_measurements"] = sanitized_m
     if has_family_sizes:
         raw_fam = raw_family_sizes
         if not isinstance(raw_fam, list):
@@ -1053,11 +1078,14 @@ def validate_user_settings(new_settings, current=None):
             if not isinstance(entry, dict):
                 continue
             role = "adult" if str(entry.get("role") or "").strip().lower() == "adult" else "child"
+            fg = str(entry.get("gender") or "").strip().lower()
             sanitized_fam.append({
                 "name": str(entry.get("name") or "").strip()[:40],
                 "role": role,
+                "gender": fg if fg in ("male", "female") else "",
                 "shoe": str(entry.get("shoe") or "").strip()[:10],
                 "clothing": str(entry.get("clothing") or "").strip().upper()[:12],
+                "bottom": str(entry.get("bottom") or "").strip().upper()[:12],
                 "height": str(entry.get("height") or "").strip().lower()[:16],
                 "diaper": str(entry.get("diaper") or "").strip()[:8],
             })
