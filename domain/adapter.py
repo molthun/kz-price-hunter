@@ -41,6 +41,76 @@ CYRILLIC_TO_LATIN = {
     'ә': 'ae', 'ғ': 'gh', 'қ': 'q', 'ң': 'ng', 'ө': 'oe', 'ұ': 'u', 'ү': 'ue', 'һ': 'h', 'і': 'i'
 }
 
+_MAIN_DEVICE_CATEGORIES = frozenset({
+    "Ноутбуки", "Смартфоны", "Планшеты", "Смарт-часы", "Наушники", "Мониторы", "Телевизоры",
+})
+
+_ACCESSORY_CASE_RE = re.compile(
+    r"^(?:защитн(?:ая|ое|ый)\s+(?:накладка|чехол)|накладка\b|чехол\b|бампер\b|кейс\s+для\b|крышка\s+для\b|ремешок\b|браслет\s+для\b)",
+    re.I,
+)
+_ACCESSORY_GLASS_RE = re.compile(
+    r"^(?:защитн(?:ое|ая)\s+(?:стекло|пл[её]нка)|стекло\s+для\b|пл[её]нка\s+для\b|гидрогелев(?:ая|ое)\s+пл[её]нка)",
+    re.I,
+)
+_ACCESSORY_CABLE_RE = re.compile(
+    r"^(?:кабель\s+для\b|зарядн(?:ое|ый)\s+устройство\s+для\b|блок\s+питания\s+для\b|переходник\s+для\b|адаптер\s+для\b)",
+    re.I,
+)
+_ACCESSORY_OTHER_RE = re.compile(
+    r"^(?:подставка\s+для\b|охлаждающая\s+подставка|кронштейн\s+для\b|амбушюр|сумка\s+для\b|рюкзак\s+для\b|держатель\s+для\b|стилус\s+для\b|клавиатура\s+для\b)",
+    re.I,
+)
+_FOR_COMPAT_SPLIT_RE = re.compile(r"\bдля\b", re.I)
+
+
+def _guard_accessory_classification(
+    title: str,
+    category: str,
+    brand: Optional[str],
+    model: Optional[str],
+    item_kind: str,
+) -> Tuple[str, Optional[str], Optional[str], str]:
+    """Не даёт аксессуарам («Защитная накладка ... для Apple MacBook Air») попадать в основные устройства и забирать их бренд/модель."""
+    t = (title or "").strip()
+    if not t:
+        return category, brand, model, item_kind
+
+    target_acc_cat: Optional[str] = None
+    if _ACCESSORY_CASE_RE.search(t):
+        target_acc_cat = "Чехлы и бамперы"
+    elif _ACCESSORY_GLASS_RE.search(t):
+        target_acc_cat = "Защитные стекла и пленки"
+    elif _ACCESSORY_CABLE_RE.search(t):
+        target_acc_cat = "Кабели и зарядные устройства"
+    elif _ACCESSORY_OTHER_RE.search(t):
+        target_acc_cat = "Электроника"
+
+    if target_acc_cat is None:
+        return category, brand, model, item_kind
+
+    new_kind = "accessory"
+    new_cat = target_acc_cat if category in _MAIN_DEVICE_CATEGORIES else category
+    new_brand = brand
+    new_model = model
+
+    parts = _FOR_COMPAT_SPLIT_RE.split(t, maxsplit=1)
+    if len(parts) == 2:
+        before_cf = parts[0].casefold()
+        after_cf = parts[1].casefold()
+        if new_brand:
+            b_cf = new_brand.casefold()
+            if b_cf not in before_cf and b_cf in after_cf:
+                new_brand = None
+        if new_model:
+            m_cf = new_model.casefold()
+            m_first = m_cf.split()[0] if m_cf.split() else m_cf
+            if m_cf not in before_cf and (m_cf in after_cf or m_first in after_cf):
+                new_model = None
+
+    return new_cat, new_brand, new_model, new_kind
+
+
 def transliterate_to_slug(text: str) -> str:
     res = []
     for ch in text.lower():
@@ -367,6 +437,9 @@ def prepare_legacy_offer_v2(
     brand = (_cls_res.brand if _cls_res else None) or (str(product.get("brand") or "").strip() or None)
     model = (_cls_res.model if _cls_res else None) or (str(product.get("model") or "").strip() or None)
     item_kind = _cls_res.item_kind if _cls_res else "device"
+    clean_category, brand, model, item_kind = _guard_accessory_classification(
+        title, clean_category, brand, model, item_kind
+    )
 
     # 3. Canonical Product
     return {
