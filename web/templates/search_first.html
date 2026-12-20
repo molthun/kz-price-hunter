@@ -7371,18 +7371,46 @@
                 <option value="42">42 (27 см)</option><option value="42.5">42.5 (27.3 см)</option>
                 <option value="43">43 (27.5 см)</option><option value="43.5">43.5 (28 см)</option>
                 <option value="44">44 (28.5 см)</option><option value="44.5">44.5 (29 см)</option>
-                <option value="45">45 (29.5 см)</option><option value="46">46 (30 см)</option>
-                <option value="47">47 (30.5 см)</option><option value="48">48 (31 см)</option>
+                <option value="45">45 (29 см)</option><option value="45.5">45.5 (29.5 см)</option>
+                <option value="46">46 (30 см)</option><option value="47">47 (30.5 см)</option><option value="48">48 (31 см)</option>
               </select>
             </label>
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
-              Моя одежда (INT / ГОСТ)
+              Моя одежда (INT / ГОСТ / EU / W)
               <select id="profileClothingSize" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой размер одежды">
                 <option value="">Не указан</option>
-                <option value="XXS">XXS (40)</option><option value="XS">XS (42)</option>
-                <option value="S">S (44–46)</option><option value="M">M (46–48)</option>
-                <option value="L">L (48–50)</option><option value="XL">XL (50–52)</option>
-                <option value="XXL">XXL (52–54)</option><option value="XXXL">XXXL (54–56)</option>
+                <optgroup label="Международные (INT)">
+                  <option value="XXS">XXS (RU 40)</option><option value="XS">XS (RU 42)</option>
+                  <option value="S">S (RU 44–46)</option><option value="M">M (RU 46–48)</option>
+                  <option value="L">L (RU 48–50)</option><option value="XL">XL (RU 50–52)</option>
+                  <option value="XXL">XXL (RU 52–54)</option><option value="XXXL">XXXL (RU 54–56)</option>
+                  <option value="XXXXL">4XL (RU 56–58)</option><option value="5XL">5XL (RU 58–60)</option>
+                  <option value="6XL">6XL (RU 60–62)</option>
+                </optgroup>
+                <optgroup label="Российский / ГОСТ (RU)">
+                  <option value="RU 40">RU 40 (XXS)</option><option value="RU 42">RU 42 (XS)</option>
+                  <option value="RU 44">RU 44 (S)</option><option value="RU 46">RU 46 (S / M)</option>
+                  <option value="RU 48">RU 48 (M / L)</option><option value="RU 50">RU 50 (L / XL)</option>
+                  <option value="RU 52">RU 52 (XL / XXL)</option><option value="RU 54">RU 54 (XXL / 3XL)</option>
+                  <option value="RU 56">RU 56 (3XL / 4XL)</option><option value="RU 58">RU 58 (4XL / 5XL)</option>
+                  <option value="RU 60">RU 60 (5XL / 6XL)</option><option value="RU 62">RU 62 (6XL)</option>
+                </optgroup>
+                <optgroup label="Европейский (EU)">
+                  <option value="EU 34">EU 34 (RU 40)</option><option value="EU 36">EU 36 (RU 42)</option>
+                  <option value="EU 38">EU 38 (RU 44)</option><option value="EU 40">EU 40 (RU 46)</option>
+                  <option value="EU 42">EU 42 (RU 48)</option><option value="EU 44">EU 44 (RU 50)</option>
+                  <option value="EU 46">EU 46 (RU 52)</option><option value="EU 48">EU 48 (RU 54)</option>
+                  <option value="EU 50">EU 50 (RU 56)</option><option value="EU 52">EU 52 (RU 58)</option>
+                  <option value="EU 54">EU 54 (RU 60)</option><option value="EU 56">EU 56 (RU 62)</option>
+                </optgroup>
+                <optgroup label="Джинсы / пояс (W)">
+                  <option value="W28">W28 (RU 44 / S)</option><option value="W29">W29 (RU 44–46)</option>
+                  <option value="W30">W30 (RU 46 / M)</option><option value="W31">W31 (RU 46–48)</option>
+                  <option value="W32">W32 (RU 48 / L)</option><option value="W33">W33 (RU 48–50)</option>
+                  <option value="W34">W34 (RU 50 / XL)</option><option value="W36">W36 (RU 52 / XXL)</option>
+                  <option value="W38">W38 (RU 54 / 3XL)</option><option value="W40">W40 (RU 56 / 4XL)</option>
+                  <option value="W42">W42 (RU 58 / 5XL)</option>
+                </optgroup>
               </select>
             </label>
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
@@ -8425,10 +8453,28 @@
       }
       const kidHeights = [56,62,68,74,80,86,92,98,104,110,116,122,128,134,140,146,152,158,164,170];
       const kidShoes = [17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39];
-      const adultShoes = ['34','34.5','35','35.5','36','36.5','37','37.5','38','38.5','39','39.5','40','40.5','41','41.5','42','42.5','43','43.5','44','44.5','45','46','47','48'];
-      const adultClothOpts = [
-        ['XXS','XXS (40)'],['XS','XS (42)'],['S','S (44–46)'],['M','M (46–48)'],
-        ['L','L (48–50)'],['XL','XL (50–52)'],['XXL','XXL (52–54)'],['XXXL','XXXL (54–56)']
+      const adultShoes = ['34','34.5','35','35.5','36','36.5','37','37.5','38','38.5','39','39.5','40','40.5','41','41.5','42','42.5','43','43.5','44','44.5','45','45.5','46','47','48'];
+      const clothGroups = [
+        ['Международные (INT)', [
+          ['XXS','XXS (RU 40)'],['XS','XS (RU 42)'],['S','S (RU 44–46)'],['M','M (RU 46–48)'],
+          ['L','L (RU 48–50)'],['XL','XL (RU 50–52)'],['XXL','XXL (RU 52–54)'],['XXXL','XXXL (RU 54–56)'],
+          ['XXXXL','4XL (RU 56–58)'],['5XL','5XL (RU 58–60)'],['6XL','6XL (RU 60–62)'],
+        ]],
+        ['Российский / ГОСТ (RU)', [
+          ['RU 40','RU 40 (XXS)'],['RU 42','RU 42 (XS)'],['RU 44','RU 44 (S)'],['RU 46','RU 46 (S/M)'],
+          ['RU 48','RU 48 (M/L)'],['RU 50','RU 50 (L/XL)'],['RU 52','RU 52 (XL/XXL)'],['RU 54','RU 54 (XXL/3XL)'],
+          ['RU 56','RU 56 (3XL/4XL)'],['RU 58','RU 58 (4XL/5XL)'],['RU 60','RU 60 (5XL/6XL)'],['RU 62','RU 62 (6XL)'],
+        ]],
+        ['Европейский (EU)', [
+          ['EU 34','EU 34 (RU 40)'],['EU 36','EU 36 (RU 42)'],['EU 38','EU 38 (RU 44)'],['EU 40','EU 40 (RU 46)'],
+          ['EU 42','EU 42 (RU 48)'],['EU 44','EU 44 (RU 50)'],['EU 46','EU 46 (RU 52)'],['EU 48','EU 48 (RU 54)'],
+          ['EU 50','EU 50 (RU 56)'],['EU 52','EU 52 (RU 58)'],['EU 54','EU 54 (RU 60)'],['EU 56','EU 56 (RU 62)'],
+        ]],
+        ['Джинсы / пояс (W)', [
+          ['W28','W28 (RU 44)'],['W29','W29 (RU 44–46)'],['W30','W30 (RU 46)'],['W31','W31 (RU 46–48)'],
+          ['W32','W32 (RU 48)'],['W33','W33 (RU 48–50)'],['W34','W34 (RU 50)'],['W36','W36 (RU 52)'],
+          ['W38','W38 (RU 54)'],['W40','W40 (RU 56)'],['W42','W42 (RU 58)'],
+        ]],
       ];
       const diapers = ['1 (2-5 кг)','2 (3-6 кг)','3 (4-9 кг)','4 (7-18 кг)','5 (11-25 кг)','6 (15+ кг)'];
 
@@ -8437,8 +8483,10 @@
         const icon = isChild ? '👶' : '🧑';
         const hm = String(m.height || '').match(/(\d{2,3})/);
         const hNum = hm ? hm[1] : '';
-        const clothSelectHtml = '<option value="">Не указан</option>' + adultClothOpts.map(([v, lbl]) =>
-          `<option value="${v}"${m.clothing === v ? ' selected' : ''}>${lbl}</option>`
+        const clothSelectHtml = '<option value="">Не указан</option>' + clothGroups.map(([grp, items]) =>
+          `<optgroup label="${escapeHtml(grp)}">` +
+          items.map(([v, lbl]) => `<option value="${escapeHtml(v)}"${m.clothing === v ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('') +
+          '</optgroup>'
         ).join('');
         return `
           <div style="border:1px solid var(--border-color); border-radius:10px; padding:10px 12px; background:var(--bg-subtle, rgba(148,163,184,0.06));">
@@ -8472,8 +8520,13 @@
                   <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'shoe', this.value)">${_optsHtml(adultShoes, m.shoe)}</select>
                 </label>
                 <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
-                  Одежда (INT / ГОСТ)
+                  Одежда (INT / ГОСТ / EU / W)
                   <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'clothing', this.value)">${clothSelectHtml}</select>
+                </label>
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
+                  Рост (см)
+                  <input type="number" min="120" max="220" step="1" value="${escapeHtml(hNum)}" placeholder="Напр.: 173"
+                    class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'height', this.value ? ('рост ' + this.value) : '')" />
                 </label>
               `}
             </div>
@@ -8603,6 +8656,26 @@
       'XL': ['XL', '50', '52'],
       'XXL': ['XXL', '52', '54'],
       'XXXL': ['XXXL', '54', '56'],
+      'XXXXL': ['XXXXL', '4XL', '56', '58'],
+      '4XL': ['XXXXL', '4XL', '56', '58'],
+      '5XL': ['5XL', '58', '60'],
+      '6XL': ['6XL', '60', '62'],
+      'RU 40': ['40', 'XXS'], 'RU 42': ['42', 'XS'], 'RU 44': ['44', 'S'],
+      'RU 46': ['46', 'S', 'M'], 'RU 48': ['48', 'M', 'L'], 'RU 50': ['50', 'L', 'XL'],
+      'RU 52': ['52', 'XL', 'XXL'], 'RU 54': ['54', 'XXL', 'XXXL'],
+      'RU 56': ['56', 'XXXL', 'XXXXL'], 'RU 58': ['58', 'XXXXL', '5XL'],
+      'RU 60': ['60', '5XL', '6XL'], 'RU 62': ['62', '6XL'],
+      'EU 34': ['40', '34', 'XXS'], 'EU 36': ['42', '36', 'XS'], 'EU 38': ['44', '38', 'S'],
+      'EU 40': ['46', '40', 'S', 'M'], 'EU 42': ['48', '42', 'M', 'L'], 'EU 44': ['50', '44', 'L', 'XL'],
+      'EU 46': ['52', '46', 'XL', 'XXL'], 'EU 48': ['54', '48', 'XXL', 'XXXL'],
+      'EU 50': ['56', '50', 'XXXL', 'XXXXL'], 'EU 52': ['58', '52', 'XXXXL', '5XL'],
+      'EU 54': ['60', '54', '5XL', '6XL'], 'EU 56': ['62', '56', '6XL'],
+      'W28': ['W28', '28', '44', 'S'], 'W29': ['W29', '29', '44', '46', 'S'],
+      'W30': ['W30', '30', '46', 'M'], 'W31': ['W31', '31', '46', '48', 'M'],
+      'W32': ['W32', '32', '48', 'L'], 'W33': ['W33', '33', '48', '50', 'L'],
+      'W34': ['W34', '34', '50', 'XL'], 'W36': ['W36', '36', '52', 'XXL'],
+      'W38': ['W38', '38', '54', 'XXXL'], 'W40': ['W40', '40', '56', 'XXXXL'],
+      'W42': ['W42', '42', '58', '5XL'],
     };
 
     function expandClothingToGostSizes(rawCloth) {

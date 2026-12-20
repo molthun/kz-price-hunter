@@ -168,6 +168,21 @@ class UserSizesSettingsSyncTest(unittest.TestCase):
             validate_user_settings({"preferred_clothing_size": "42"})
         with self.assertRaises(ValueError):
             validate_user_settings({"preferred_shoe_size": "999"})
+        with self.assertRaises(ValueError):
+            validate_user_settings({"preferred_clothing_size": "RU 99"})
+
+        for raw_val, expected in (
+            ("RU 48", "RU 48"),
+            ("ru 62", "RU 62"),
+            ("EU 42", "EU 42"),
+            ("W32", "W32"),
+            ("5XL", "5XL"),
+            ("6xl", "6XL"),
+        ):
+            self.assertEqual(
+                validate_user_settings({"preferred_clothing_size": raw_val})["preferred_clothing_size"],
+                expected,
+            )
 
     def test_http_me_settings_saves_and_isolates_user_sizes(self):
         import asyncio

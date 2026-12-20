@@ -24,6 +24,8 @@ _LETTER_ORDER = {
     "XXL": 106,
     "XXXL": 107,
     "XXXXL": 108,
+    "5XL": 109,
+    "6XL": 110,
     "ONE SIZE": 200,
 }
 
@@ -41,6 +43,10 @@ _LETTER_ALIASES = {
     "XXXL": "XXXL",
     "4XL": "XXXXL",
     "XXXXL": "XXXXL",
+    "5XL": "5XL",
+    "XXXXXL": "5XL",
+    "6XL": "6XL",
+    "XXXXXXL": "6XL",
     "OS": "ONE SIZE",
     "ONESIZE": "ONE SIZE",
     "ONE SIZE": "ONE SIZE",

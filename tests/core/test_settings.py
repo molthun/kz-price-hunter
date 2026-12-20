@@ -22,6 +22,8 @@ def changed_value(key, default):
         value = min(high, max(low, default + 1 if default < high else default - 1))
         return type(default)(value)
     if isinstance(default, list):
+        if key == "family_sizes":
+            return [{"name": "Ребёнок 1", "role": "child", "shoe": "28", "clothing": "", "height": "рост 104", "diaper": ""}]
         return ["тест", "проверка"]
     if isinstance(default, dict):
         if not default:                      # пустая карта по умолчанию (цены моделей): даём допустимую запись

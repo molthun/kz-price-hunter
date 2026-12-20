@@ -984,8 +984,13 @@ def _validate_model_prices(raw):
 
 def validate_user_settings(new_settings, current=None):
     """Личные настройки: типы, диапазоны и согласованность с уже сохранёнными (мин. цена ≤ макс.)."""
+    has_family_sizes = isinstance(new_settings, dict) and "family_sizes" in new_settings
+    raw_family_sizes = new_settings.get("family_sizes") if has_family_sizes else None
     if isinstance(new_settings, dict):
-        new_settings = {k: v for k, v in new_settings.items() if k not in SERVER_MANAGED_USER_KEYS}
+        new_settings = {
+            k: v for k, v in new_settings.items()
+            if k not in SERVER_MANAGED_USER_KEYS and k != "family_sizes"
+        }
     clean = _validate(new_settings, USER_DEFAULTS)
     if "preferred_shoe_size" in clean:
         raw_shoe = str(clean["preferred_shoe_size"] or "").strip()
@@ -1002,11 +1007,31 @@ def validate_user_settings(new_settings, current=None):
         if not raw_cloth:
             clean["preferred_clothing_size"] = ""
         else:
-            from domain.sizes import normalize_size_token
-            norm_cloth = normalize_size_token(raw_cloth)
-            if not norm_cloth or norm_cloth[0].isdigit():
-                raise ValueError("Некорректный размер одежды")
-            clean["preferred_clothing_size"] = norm_cloth
+            import re as _re
+            m_pref = _re.match(r"^(RU|EU)\s*(\d{2})$", raw_cloth.upper())
+            m_waist = _re.match(r"^W\s*(\d{2})$", raw_cloth.upper())
+            if m_pref:
+                sys_tag, num_val = m_pref.group(1), int(m_pref.group(2))
+                if (sys_tag == "RU" and 38 <= num_val <= 66) or (sys_tag == "EU" and 32 <= num_val <= 58):
+                    clean["preferred_clothing_size"] = f"{sys_tag} {num_val}"
+                else:
+                    raise ValueError("Некорректный размер одежды")
+            elif m_waist:
+                w_val = int(m_waist.group(1))
+                if 24 <= w_val <= 46:
+                    clean["preferred_clothing_size"] = f"W{w_val}"
+                else:
+                    raise ValueError("Некорректный размер одежды")
+            else:
+                from domain.sizes import normalize_size_token
+                norm_cloth = normalize_size_token(raw_cloth)
+                if not norm_cloth or norm_cloth[0].isdigit():
+                    if norm_cloth in ("5XL", "6XL"):
+                        clean["preferred_clothing_size"] = norm_cloth
+                    else:
+                        raise ValueError("Некорректный размер одежды")
+                else:
+                    clean["preferred_clothing_size"] = norm_cloth
     if "preferred_kids_height" in clean:
         raw_kids = str(clean["preferred_kids_height"] or "").strip()
         if not raw_kids:
@@ -1019,8 +1044,8 @@ def validate_user_settings(new_settings, current=None):
             clean["preferred_kids_height"] = heights[0]
     if "preferred_height" in clean:
         clean["preferred_height"] = str(clean["preferred_height"] or "").strip()[:16]
-    if "family_sizes" in clean:
-        raw_fam = clean["family_sizes"]
+    if has_family_sizes:
+        raw_fam = raw_family_sizes
         if not isinstance(raw_fam, list):
             raise ValueError("Некорректный список семейных размеров")
         sanitized_fam = []
