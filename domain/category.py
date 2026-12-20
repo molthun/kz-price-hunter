@@ -204,7 +204,7 @@ MASTER_TAXONOMY: List[Category] = [
         name="Игровые приставки",
         icon="🕹",
         search_priority=85,
-        aliases=["игровые приставки", "консоли", "playstation", "ps5", "ps4", "xbox", "nintendo switch", "steam deck"],
+        aliases=["игровые приставки", "игровые устройства", "консоли", "видеоигры", "playstation", "ps5", "ps4", "xbox", "nintendo switch", "steam deck"],
         attributes_schema={
             "type": {"label": "Тип устройства", "type": "string"},
             "platform": {"label": "Платформа", "type": "string"},
@@ -346,7 +346,7 @@ MASTER_TAXONOMY: List[Category] = [
     Category(
         id="removable_storage", parent_id="electronics", name="Флешки и карты памяти", icon="💾",
         search_priority=76,
-        aliases=["флешки", "флеш накопители", "карты памяти", "карта памяти", "microsd", "sdhc", "sdxc"],
+        aliases=["флешки", "флеш накопители", "карты памяти", "карта памяти", "носители информации", "microsd", "sdhc", "sdxc"],
         attributes_schema={
             "storage": {"label": "Объем памяти", "type": "string"},
             "type": {"label": "Тип носителя", "type": "string"},
@@ -589,7 +589,7 @@ MASTER_TAXONOMY: List[Category] = [
         name="Кондиционеры",
         icon="🌬",
         search_priority=80,
-        aliases=["кондиционеры", "сплит-системы", "климатическая техника", "air conditioners"],
+        aliases=["кондиционеры", "сплит-системы", "климатическая техника", "отопление и вентиляция", "air conditioners"],
         attributes_schema={
             "type": {"label": "Тип", "type": "string"},
             "power_btu": {"label": "Мощность (BTU)", "type": "string"},
@@ -788,7 +788,7 @@ MASTER_TAXONOMY: List[Category] = [
         name="Напитки и соки",
         icon="🧃",
         search_priority=60,
-        aliases=["напитки", "соки", "вода", "газировка", "лимонад", "энергетики", "квас"],
+        aliases=["напитки", "соки", "вода", "газировка", "лимонад", "энергетики", "квас", "пиво"],
         attributes_schema={
             "type": {"label": "Тип напитка", "type": "string"},
             "volume_ml": {"label": "Объем", "type": "string"},
@@ -958,7 +958,7 @@ MASTER_TAXONOMY: List[Category] = [
         name="Инструменты и ремонт",
         icon="🔨",
         search_priority=61,
-        aliases=["инструменты", "дрели", "шуруповерты", "сантехника", "электроинструмент", "шлифовальные машины", "перфораторы", "болгарки", "сварочные аппараты"],
+        aliases=["инструменты", "дрели", "шуруповерты", "сантехника", "электроинструмент", "электротовары", "лаки краски клей", "шлифовальные машины", "перфораторы", "болгарки", "сварочные аппараты"],
         attributes_schema={
             "type": {"label": "Тип товара", "type": "string"},
             "power_supply": {"label": "Тип питания", "type": "string"},
@@ -1130,7 +1130,7 @@ MASTER_TAXONOMY: List[Category] = [
         name="Гигиена и уход за телом",
         icon="🧼",
         search_priority=56,
-        aliases=["гигиена", "уход за телом", "гель для душа", "мыло", "дезодоранты", "зубная паста", "зубные щетки", "бритвы", "уход за полостью рта", "интимная гигиена"],
+        aliases=["гигиена", "уход за телом", "гель для душа", "мыло", "дезодоранты", "зубная паста", "зубные щетки", "бритвы", "уход за полостью рта", "интимная гигиена", "презервативы"],
         attributes_schema={
             "type": {"label": "Вид средства", "type": "string"},
             "volume_ml": {"label": "Объем", "type": "string"},
