@@ -244,7 +244,8 @@ class ShopKzScraper:
                     if old_price_el:
                         old_price = parse_price(old_price_el.text)
 
-                    products.append({
+                    is_open_box = ("utsenen" in (category_url or "").lower()) or ("уцен" in (category_name or "").lower())
+                    item_data = {
                         "shop": self.SHOP_NAME,
                         "id": f"shopkz_{pid}",
                         "title": title,
@@ -253,8 +254,11 @@ class ShopKzScraper:
                         "image_url": image_url,
                         "price": current_price,
                         "old_price_on_site": old_price if old_price > current_price else 0,
-                        "city": "Астана"
-                    })
+                        "city": "Астана",
+                    }
+                    if is_open_box:
+                        item_data["condition"] = "OPEN_BOX"
+                    products.append(item_data)
 
             except Exception as e:
                 print(f"[{self.SHOP_NAME}] Ошибка страницы {url}: {e}")

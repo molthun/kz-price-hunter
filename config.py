@@ -1291,9 +1291,21 @@ DNS_CATEGORIES = [
 
 # 2. Белый Ветер (shop.kz)
 SHOPKZ_CATEGORIES = [
-    # Официальная YML-выгрузка содержит весь каталог в наличии (~14 000 товаров) и грузится за пару секунд,
-    # поэтому обход HTML-категорий Белого Ветра не нужен.
+    # Официальная YML-выгрузка содержит весь основной каталог в наличии (~14 000 товаров) и грузится за пару секунд.
     {"name": "Белый Ветер: 📦 Официальная YML выгрузка", "url": "https://shop.kz/bitrix/catalog_export/yandex.php", "max_pages": 1, "master": "all"},
+    # Разделы уценённых / витринных товаров (OPEN_BOX) — в YML не попадают, собираются с официальных страниц уценки.
+    {"name": "Белый Ветер: Смартфоны (Уценка)", "url": "https://shop.kz/offers/smartfony/utsenennyy-tovar/", "max_pages": 2, "master": "smartphones"},
+    {"name": "Белый Ветер: Ноутбуки (Уценка)", "url": "https://shop.kz/offers/noutbuki/utsenennyy-tovar/", "max_pages": 2, "master": "laptops"},
+    {"name": "Белый Ветер: Мониторы (Уценка)", "url": "https://shop.kz/offers/monitory/utsenennyy-tovar/", "max_pages": 2, "master": "monitors"},
+    {"name": "Белый Ветер: Смарт-часы (Уценка)", "url": "https://shop.kz/offers/smart-chasy/smart_chasy_utsenennyy_tovar/", "max_pages": 1, "master": "tablets_watches"},
+    {"name": "Белый Ветер: Компьютеры и ПК (Уценка)", "url": "https://shop.kz/offers/nastolnye-kompyutery/nastolnye-kompyutery-utsenennyy-tovar/", "max_pages": 1, "master": "pc_components"},
+    {"name": "Белый Ветер: Процессоры (Уценка)", "url": "https://shop.kz/offers/protsessory/protsessory_utsenennyy_tovar/", "max_pages": 1, "master": "pc_components"},
+    {"name": "Белый Ветер: Материнские платы (Уценка)", "url": "https://shop.kz/offers/materinskie-platy/materinskie_platy_utsenennyy_tovar/", "max_pages": 1, "master": "pc_components"},
+    {"name": "Белый Ветер: Корпуса (Уценка)", "url": "https://shop.kz/offers/korpusa/korpusa_utsenennyy_tovar/", "max_pages": 1, "master": "pc_components"},
+    {"name": "Белый Ветер: Клавиатуры и мыши (Уценка)", "url": "https://shop.kz/offers/klaviatury/klaviatury_utsenennyy_tovar/", "max_pages": 1, "master": "peripherals"},
+    {"name": "Белый Ветер: Мыши (Уценка)", "url": "https://shop.kz/offers/myshi/utsenennyy-tovar/", "max_pages": 1, "master": "peripherals"},
+    {"name": "Белый Ветер: Аудиотехника (Уценка)", "url": "https://shop.kz/offers/akusticheskie-sistemy-i-kolonki/utsenennyy-tovar/", "max_pages": 1, "master": "audio"},
+    {"name": "Белый Ветер: ИБП и питание (Уценка)", "url": "https://shop.kz/offers/ibp-ups/ibp_utsenennyy_tovar/", "max_pages": 1, "master": "pc_components"},
 ]
 
 # 3. Технодом (technodom.kz)
