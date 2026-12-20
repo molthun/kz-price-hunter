@@ -1,5 +1,11 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.85.0: Кабинет магазина (`/partner`) — Opt-in/Opt-out, загрузка прайсов (Vision/текст/CSV) и модерация заявок
+
+- `domain/partner_portal.py`: таблица `seller_owner_claims`, проверка владения (`is_seller_owner`), заявки на управление/удаление (`submit_owner_claim`, `resolve_owner_claim`), переключение видимости (`set_seller_visibility` с флагом `opt_out`), парсер текстовых/CSV прайсов и публикация (`publish_partner_items`).
+- `web/server.py`, `web/templates/partner.html`, `web/templates/search_first.html`, `web/templates/admin.html`: страница `/partner`, эндпоинты `/api/v2/partner/*` (включая `vision-extract` через `qwen3.5:9b`), ссылка в футере и блок одобрения заявок в `/admin#shopsTool`.
+- `tests/domain/test_partner_portal.py`: тесты разбора текстовых/CSV прайсов, заявок на владение, Opt-out и публикации.
+
 ## 20.12.2026 — 6.84.0: ИИ-идентификация Б/У объявлений через Vision (`qwen3.5:9b`) + `SearXNG`
 
 - `domain/used_ai_identifier.py`: 3-ступенчатый конвейер для Б/У объявлений — фильтр спама по правилам, анализ фото в RAM через `ai_service.call_local_api(..., image_bytes=...)` (нативный Vision `qwen3.5:9b`) + подсказки `SearXNG`, сохранение вердикта в `raw_payload_json.used_ai`, скрытие спама (`is_active=0`) и безопасная привязка к карточке нового товара (`_merge_v2_canonical_products_conn`, ценовой коридор 25%–98%).

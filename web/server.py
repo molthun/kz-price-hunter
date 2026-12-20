@@ -278,6 +278,12 @@ async def admin_page_handler(request):
         raise web.HTTPFound("/")
     return web.FileResponse(TEMPLATES_DIR / "admin.html")
 
+
+@routes.get("/partner")
+async def partner_page_handler(request):
+    """Кабинет магазина (/partner): управление присутствием в каталоге, opt-out и загрузка прайсов."""
+    return web.FileResponse(TEMPLATES_DIR / "partner.html")
+
 @routes.get("/search")
 async def search_page_handler(request):
     """Страница поисковой выдачи с фильтрами и пагинацией (KZPH-G3-01)."""
@@ -2568,6 +2574,387 @@ def _with_db(fn):
         return fn(conn)
     finally:
         conn.close()
+
+
+def _partner_user_id(user) -> str:
+    if not isinstance(user, dict):
+        return ""
+    return str(user.get("telegram_id") or user.get("id") or "").strip()
+
+
+def _partner_user_label(user) -> str:
+    if not isinstance(user, dict):
+        return ""
+    parts = [user.get("first_name") or "", user.get("last_name") or ""]
+    name = " ".join(p for p in parts if p).strip()
+    uname = user.get("username") or ""
+    if uname:
+        return f"{name} (@{uname})".strip()
+    return name or _partner_user_id(user)
+
+
+@routes.get("/api/v2/partner/overview")
+async def partner_overview_handler(request):
+    """Обзор кабинета магазина: доступные магазины, поданные заявки и справочник магазинов для привязки/opt-out."""
+    from domain.partner_portal import ensure_partner_schema, list_owner_claims, list_partner_sellers
+
+    user = request.get("user")
+    uid = _partner_user_id(user)
+    admin_flag = is_admin(user)
+
+    def _load(conn):
+        ensure_partner_schema(conn)
+        my_sellers = list_partner_sellers(conn, uid, is_admin=admin_flag) if (uid or admin_flag) else []
+        my_claims = [c for c in list_owner_claims(conn) if uid and c["user_id"] == uid] if uid else []
+        directory = [
+            {"id": r[0], "slug": r[1], "name": r[2], "is_active": bool(r[3])}
+            for r in conn.execute("SELECT id, slug, name, is_active FROM sellers ORDER BY name ASC LIMIT 300").fetchall()
+        ]
+        return {
+            "ok": True,
+            "authenticated": bool(uid),
+            "is_admin": admin_flag,
+            "user_label": _partner_user_label(user),
+            "sellers": my_sellers,
+            "claims": my_claims,
+            "directory": directory,
+        }
+
+    return web.json_response(await asyncio.to_thread(_with_db, _load))
+
+
+@routes.post("/api/v2/partner/claims")
+@require_login
+async def partner_submit_claim_handler(request):
+    """Заявка на управление магазином (manage) или официальный запрос на удаление из каталога (opt_out)."""
+    from domain.partner_portal import submit_owner_claim
+
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Ожидается JSON"}, status=400)
+
+    seller_id = str(body.get("seller_id") or "").strip()
+    claim_type = str(body.get("claim_type") or "manage").strip()
+    contact = str(body.get("contact") or "").strip()
+    comment = str(body.get("comment") or "").strip()
+    if not seller_id:
+        return web.json_response({"ok": False, "error": "Выберите магазин"}, status=400)
+
+    user = request.get("user")
+    uid = _partner_user_id(user)
+    ulabel = _partner_user_label(user)
+
+    def _save(conn):
+        res = submit_owner_claim(
+            conn,
+            seller_id=seller_id,
+            user_id=uid,
+            user_label=ulabel,
+            claim_type=claim_type,
+            contact=contact,
+            comment=comment,
+        )
+        conn.commit()
+        return res
+
+    try:
+        res = await asyncio.to_thread(_with_db, _save)
+        return web.json_response({"ok": True, "claim": res}, status=201)
+    except ValueError as ve:
+        return web.json_response({"ok": False, "error": str(ve)}, status=400)
+
+
+@routes.get("/api/v2/admin/partner/claims")
+@require_admin
+async def admin_list_partner_claims_handler(request):
+    from domain.partner_portal import list_owner_claims
+    status = request.query.get("status") or None
+    claims = await asyncio.to_thread(_with_db, lambda c: list_owner_claims(c, status=status))
+    return web.json_response({"ok": True, "claims": claims})
+
+
+@routes.post("/api/v2/admin/partner/claims/{claim_id}/resolve")
+@require_admin
+async def admin_resolve_partner_claim_handler(request):
+    from domain.partner_portal import resolve_owner_claim
+    claim_id = request.match_info["claim_id"]
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Ожидается JSON"}, status=400)
+    decision = str(body.get("decision") or "").strip()
+
+    def _run(conn):
+        res = resolve_owner_claim(conn, claim_id, decision)
+        conn.commit()
+        return res
+
+    try:
+        res = await asyncio.to_thread(_with_db, _run)
+        return web.json_response({"ok": True, "result": res})
+    except ValueError as ve:
+        return web.json_response({"ok": False, "error": str(ve)}, status=400)
+
+
+@routes.post("/api/v2/partner/sellers/{seller_id}/visibility")
+@require_login
+async def partner_seller_visibility_handler(request):
+    """Включение или скрытие магазина из каталога (Opt-in / Opt-out) подтверждённым владельцем или админом."""
+    from domain.partner_portal import is_seller_owner, set_seller_visibility
+
+    seller_id = request.match_info["seller_id"]
+    user = request.get("user")
+    uid = _partner_user_id(user)
+    admin_flag = is_admin(user)
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Ожидается JSON"}, status=400)
+
+    visible = bool(body.get("visible"))
+    opt_out = bool(body.get("opt_out", not visible))
+
+    def _run(conn):
+        if not is_seller_owner(conn, seller_id, uid, is_admin=admin_flag):
+            return None
+        res = set_seller_visibility(conn, seller_id, visible=visible, opt_out=opt_out)
+        conn.commit()
+        return res
+
+    res = await asyncio.to_thread(_with_db, _run)
+    if res is None:
+        return web.json_response({"ok": False, "error": "Нет прав на управление этим магазином"}, status=403)
+    return web.json_response({"ok": True, "result": res})
+
+
+@routes.get("/api/v2/partner/sellers/{seller_id}/offers")
+@require_login
+async def partner_seller_offers_handler(request):
+    from domain.partner_portal import is_seller_owner
+
+    seller_id = request.match_info["seller_id"]
+    q = (request.query.get("q") or "").strip().lower()
+    user = request.get("user")
+    uid = _partner_user_id(user)
+    admin_flag = is_admin(user)
+
+    def _load(conn):
+        if not is_seller_owner(conn, seller_id, uid, is_admin=admin_flag):
+            return None
+        sql = """
+            SELECT o.id, cp.title, o.price, o.city, o.condition, o.is_active, o.url, o.observed_at
+            FROM offers o
+            JOIN canonical_products cp ON cp.id = o.product_id
+            WHERE o.seller_id = ?
+        """
+        params: List[Any] = [seller_id]
+        if q:
+            sql += " AND lower(cp.title) LIKE ?"
+            params.append(f"%{q}%")
+        sql += " ORDER BY o.is_active DESC, o.observed_at DESC LIMIT 100"
+        rows = conn.execute(sql, params).fetchall()
+        return [
+            {
+                "id": r[0], "title": r[1], "price": r[2], "city": r[3],
+                "condition": r[4], "is_active": bool(r[5]), "url": r[6], "observed_at": r[7],
+            }
+            for r in rows
+        ]
+
+    offers = await asyncio.to_thread(_with_db, _load)
+    if offers is None:
+        return web.json_response({"ok": False, "error": "Нет прав на просмотр этого магазина"}, status=403)
+    return web.json_response({"ok": True, "offers": offers})
+
+
+@routes.patch("/api/v2/partner/sellers/{seller_id}/offers/{offer_id}")
+@require_login
+async def partner_update_offer_handler(request):
+    from domain.models import utc_now_iso
+    from domain.partner_portal import is_seller_owner
+
+    seller_id = request.match_info["seller_id"]
+    offer_id = request.match_info["offer_id"]
+    user = request.get("user")
+    uid = _partner_user_id(user)
+    admin_flag = is_admin(user)
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Ожидается JSON"}, status=400)
+
+    def _run(conn):
+        if not is_seller_owner(conn, seller_id, uid, is_admin=admin_flag):
+            return None
+        updates = []
+        params: List[Any] = []
+        if "price" in body and body["price"] is not None:
+            p = float(body["price"])
+            if p <= 0:
+                raise ValueError("Цена должна быть больше 0")
+            updates.append("price = ?")
+            params.append(p)
+        if "is_active" in body:
+            updates.append("is_active = ?")
+            params.append(1 if body["is_active"] else 0)
+        if not updates:
+            return {"updated": 0}
+        now = utc_now_iso()
+        updates.append("updated_at = ?")
+        params.extend([now, offer_id, seller_id])
+        cur = conn.execute(f"UPDATE offers SET {', '.join(updates)} WHERE id = ? AND seller_id = ?", params)
+        conn.commit()
+        return {"updated": cur.rowcount}
+
+    try:
+        res = await asyncio.to_thread(_with_db, _run)
+    except ValueError as ve:
+        return web.json_response({"ok": False, "error": str(ve)}, status=400)
+    if res is None:
+        return web.json_response({"ok": False, "error": "Нет прав"}, status=403)
+    return web.json_response({"ok": True, **res})
+
+
+@routes.post("/api/v2/partner/sellers/{seller_id}/import-text")
+@require_login
+async def partner_import_text_handler(request):
+    """Разбор текстового или CSV прайс-листа (WhatsApp / Instagram / Excel) для предпросмотра или публикации."""
+    from domain.partner_portal import is_seller_owner, parse_text_or_csv_price_list, publish_partner_items
+
+    seller_id = request.match_info["seller_id"]
+    user = request.get("user")
+    uid = _partner_user_id(user)
+    admin_flag = is_admin(user)
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Ожидается JSON"}, status=400)
+
+    raw_text = str(body.get("text") or "")
+    city = str(body.get("city") or "Алматы").strip() or "Алматы"
+    do_publish = bool(body.get("publish"))
+
+    def _check(conn):
+        return is_seller_owner(conn, seller_id, uid, is_admin=admin_flag)
+
+    if not await asyncio.to_thread(_with_db, _check):
+        return web.json_response({"ok": False, "error": "Нет прав"}, status=403)
+
+    items = parse_text_or_csv_price_list(raw_text, default_city=city)
+    if do_publish and items:
+        res = await asyncio.to_thread(_with_db, lambda c: publish_partner_items(c, seller_id, items, default_city=city))
+        return web.json_response({"ok": True, "items": items, **res})
+    return web.json_response({"ok": True, "items": items})
+
+
+@routes.post("/api/v2/partner/sellers/{seller_id}/vision-extract")
+@require_login
+async def partner_vision_extract_handler(request):
+    """Распознавание скриншота сторис / прайса из Instagram через локальную qwen3.5:9b Vision."""
+    from domain.partner_portal import is_seller_owner
+
+    seller_id = request.match_info["seller_id"]
+    user = request.get("user")
+    uid = _partner_user_id(user)
+    admin_flag = is_admin(user)
+
+    if not await asyncio.to_thread(_with_db, lambda c: is_seller_owner(c, seller_id, uid, is_admin=admin_flag)):
+        return web.json_response({"ok": False, "error": "Нет прав"}, status=403)
+
+    reader = await request.multipart()
+    img_bytes = b""
+    mime_type = "image/jpeg"
+    city = "Алматы"
+    while True:
+        part = await reader.next()
+        if part is None:
+            break
+        if part.name in ("image", "file"):
+            mime_type = (part.headers.get("Content-Type") or "image/jpeg").split(";", 1)[0].strip().lower()
+            chunks = []
+            total = 0
+            while True:
+                ch = await part.read_chunk(65536)
+                if not ch:
+                    break
+                total += len(ch)
+                if total > 6 * 1024 * 1024:
+                    return web.json_response({"ok": False, "error": "Файл больше 6 МБ"}, status=413)
+                chunks.append(ch)
+            img_bytes = b"".join(chunks)
+        elif part.name == "city":
+            city = (await part.text()).strip() or "Алматы"
+
+    if not img_bytes:
+        return web.json_response({"ok": False, "error": "Загрузите изображение прайса или сторис"}, status=400)
+
+    cfg = get_ai_config()
+    local_base = (cfg.get("local_api_base") or "").strip()
+    local_model = (cfg.get("local_model") or "").strip()
+    local_key = (cfg.get("local_api_key") or "").strip()
+    if not local_base or not local_model:
+        return web.json_response({"ok": False, "error": "Локальная Vision-модель не настроена"}, status=503)
+
+    prompt = (
+        "Извлеки ВСЕ товары и цены в тенге (₸) с этого скриншота сторис/прайса магазина. "
+        "Верни строго JSON: "
+        '{"items":[{"title":"Полное название модели и памяти","price":0,"condition":"NEW или USED"}]}. '
+        "Игнорируй телефоны, адреса и строки без цены."
+    )
+    raw = await ai_service.call_local_api(
+        prompt, local_base, local_model, local_key, timeout=60.0,
+        image_bytes=img_bytes, mime_type=mime_type, scan=False,
+    )
+    if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
+        return web.json_response({"ok": False, "error": "Не удалось распознать позиции на изображении"}, status=422)
+
+    from scrapers.base import price_value
+    items = []
+    for r in raw["items"]:
+        if not isinstance(r, dict):
+            continue
+        title = str(r.get("title") or "").strip()
+        price = price_value(r.get("price"))
+        if len(title) >= 3 and price > 0:
+            items.append({
+                "title": title[:200],
+                "price": price,
+                "city": city,
+                "condition": str(r.get("condition") or "NEW").upper(),
+                "url": "",
+            })
+    return web.json_response({"ok": True, "items": items})
+
+
+@routes.post("/api/v2/partner/sellers/{seller_id}/publish")
+@require_login
+async def partner_publish_items_handler(request):
+    from domain.partner_portal import is_seller_owner, publish_partner_items
+
+    seller_id = request.match_info["seller_id"]
+    user = request.get("user")
+    uid = _partner_user_id(user)
+    admin_flag = is_admin(user)
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Ожидается JSON"}, status=400)
+
+    items = body.get("items") or []
+    city = str(body.get("city") or "Алматы").strip() or "Алматы"
+    if not isinstance(items, list) or not items:
+        return web.json_response({"ok": False, "error": "Список товаров пуст"}, status=400)
+
+    def _run(conn):
+        if not is_seller_owner(conn, seller_id, uid, is_admin=admin_flag):
+            return None
+        return publish_partner_items(conn, seller_id, items, default_city=city)
+
+    res = await asyncio.to_thread(_with_db, _run)
+    if res is None:
+        return web.json_response({"ok": False, "error": "Нет прав"}, status=403)
+    return web.json_response({"ok": True, **res})
 
 
 @routes.get("/api/v2/admin/sellers")

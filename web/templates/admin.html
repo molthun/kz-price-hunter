@@ -404,6 +404,11 @@
       <div class="shop-tools">
         <input type="search" id="shopSearch" placeholder="Название или сайт" aria-label="Поиск магазина">
         <button type="button" class="main" onclick="openShop()">Добавить магазин</button>
+        <a href="/partner" target="_blank" rel="noopener noreferrer" style="margin-left:auto; text-decoration:none; font-weight:600;">🏪 Открыть Кабинет магазина (/partner) ↗</a>
+      </div>
+      <div id="partnerClaimsBox" style="margin:10px 0 14px; padding:10px 12px; border:1px solid var(--border, #e2e8f0); border-radius:10px; display:none;">
+        <div style="font-weight:700; margin-bottom:6px;">Заявки владельцев магазинов (Управление / Opt-out)</div>
+        <div id="partnerClaimsList"></div>
       </div>
       <div id="shopsList"></div>
       <div class="state" id="shopsState" role="status">Загрузка…</div>
@@ -1114,11 +1119,50 @@
         document.getElementById('shopsCount').textContent = String(data.total);
         state.className = 'state';
         state.textContent = data.sellers.length ? (data.total > data.sellers.length ? 'Показаны первые ' + data.sellers.length + '. Уточните поиск.' : '') : 'Магазины не найдены.';
+        loadPartnerClaims();
       } catch (error) {
         if (requestId !== shopReadId) return;
         state.className = 'state error';
         state.textContent = 'Не удалось загрузить магазины.';
       }
+    }
+
+    async function loadPartnerClaims() {
+      const box = document.getElementById('partnerClaimsBox');
+      const list = document.getElementById('partnerClaimsList');
+      if (!box || !list) return;
+      try {
+        const r = await fetch('/api/v2/admin/partner/claims?status=pending', { cache: 'no-store' });
+        if (!r.ok) return;
+        const d = await r.json();
+        const claims = d.claims || [];
+        if (!claims.length) { box.style.display = 'none'; return; }
+        box.style.display = 'block';
+        list.innerHTML = claims.map(c => `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--border, #e2e8f0);">
+            <div>
+              <strong>${escapeHtml(c.seller_name)}</strong> ·
+              <span>${c.claim_type === 'opt_out' ? '🚫 Удаление (Opt-out)' : '🔑 Управление'}</span> ·
+              <span style="opacity:0.8;">${escapeHtml(c.user_label || c.user_id)} ${c.contact ? '(' + escapeHtml(c.contact) + ')' : ''}</span>
+              ${c.comment ? '<div style="font-size:0.85em; opacity:0.8;">' + escapeHtml(c.comment) + '</div>' : ''}
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="main" onclick="resolvePartnerClaim('${escapeHtml(c.id)}','approved')">Одобрить</button>
+              <button type="button" onclick="resolvePartnerClaim('${escapeHtml(c.id)}','rejected')">Отклонить</button>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {}
+    }
+
+    async function resolvePartnerClaim(claimId, decision) {
+      await fetch('/api/v2/admin/partner/claims/' + encodeURIComponent(claimId) + '/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision }),
+      });
+      loadPartnerClaims();
+      loadShops();
     }
 
     function addShopLink(value) {

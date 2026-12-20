@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Кабинет магазина — KZ Price Hunter</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.05rem; text-decoration: none; color: var(--text); }
+    .nav-links { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .nav-links a {
+      text-decoration: none;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.9rem;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+    }
+    .nav-links a:hover { color: var(--primary); border-color: var(--primary); }
+    main { max-width: 1040px; margin: 24px auto; padding: 0 16px 48px; }
+    .hero {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      margin-bottom: 20px;
+    }
+    .hero h1 { margin: 0 0 6px; font-size: 1.45rem; }
+    .hero p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 9px 16px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.1rem; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    select, input, textarea {
+      font: inherit;
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--text);
+    }
+    textarea { width: 100%; min-height: 130px; resize: vertical; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 16px;
+      border-radius: 9px;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.9rem;
+      background: var(--primary);
+      color: #fff;
+    }
+    .btn:hover { background: var(--primary-hover); }
+    .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    .btn-outline:hover { border-color: var(--primary); color: var(--primary); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-ok { background: var(--ok); color: #fff; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .badge-ok { background: rgba(16,185,129,0.14); color: #047857; }
+    .badge-off { background: rgba(239,68,68,0.12); color: #b91c1c; }
+    .badge-warn { background: rgba(245,158,11,0.15); color: #b45309; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    .msg { padding: 10px 14px; border-radius: 9px; margin-top: 10px; font-size: 0.9rem; display: none; }
+    .msg.ok { display: block; background: rgba(16,185,129,0.12); color: #065f46; }
+    .msg.err { display: block; background: rgba(239,68,68,0.12); color: #991b1b; }
+    .muted { color: var(--muted); font-size: 0.88rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">🔎 KZ Price Hunter · Кабинет магазина</a>
+    <div class="nav-links">
+      <span id="userLabel" class="muted"></span>
+      <a href="/">← К поиску для покупателей</a>
+      <a href="/profile">Личный кабинет</a>
+      <a id="adminLink" href="/admin" style="display:none;">Админка</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero">
+      <h1>Управление присутствием магазина в каталоге</h1>
+      <p>Подключите магазин, обновляйте прайс-лист (скриншотом сторис, текстом из WhatsApp или CSV) или скройте магазин из каталога (Opt-out). Сайт работает для покупателей — все переходы ведут напрямую к вам.</p>
+    </div>
+
+    <div id="guestNotice" class="card" style="display:none;">
+      <h2>Вход для владельцев магазинов</h2>
+      <p class="muted">Войдите через Telegram на странице <a href="/profile">Личного кабинета</a>, чтобы привязать свой магазин, управлять видимостью (включая Opt-out) и загружать прайсы.</p>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('myShops', this)">🏪 Мои магазины и Opt-out</button>
+      <button class="tab-btn" onclick="switchTab('importPrice', this)">📥 Загрузить прайс / сторис</button>
+      <button class="tab-btn" onclick="switchTab('myOffers', this)">📦 Мои предложения</button>
+      <button class="tab-btn" onclick="switchTab('claimOrOptout', this)">🛡️ Заявка на владение / удаление</button>
+    </div>
+
+    <!-- Вкладка 1: Мои магазины -->
+    <section id="tab-myShops" class="panel active">
+      <div class="card">
+        <h2>Доступные вам магазины</h2>
+        <div class="row" style="margin-bottom:12px;">
+          <label for="activeSellerSelect" class="muted">Текущий магазин:</label>
+          <select id="activeSellerSelect" onchange="onSellerChanged()" style="min-width:260px;"></select>
+        </div>
+        <div id="sellerSummary" class="muted">Загрузка...</div>
+        <div id="sellerVisibilityActions" class="row" style="margin-top:14px; display:none;">
+          <button class="btn btn-ok" onclick="setVisibility(true)">✓ Показывать в каталоге</button>
+          <button class="btn btn-danger" onclick="setVisibility(false)">✕ Скрыть магазин из каталога (Opt-out)</button>
+        </div>
+        <div id="visMsg" class="msg"></div>
+      </div>
+    </section>
+
+    <!-- Вкладка 2: Загрузка прайса -->
+    <section id="tab-importPrice" class="panel">
+      <div class="card">
+        <h2>📸 Вариант 1: Скриншот сторис / фото прайса (ИИ Vision)</h2>
+        <p class="muted">Загрузите скриншот из Instagram-сторис или фото прайса — локальная нейросеть распознает модели и цены.</p>
+        <div class="row" style="margin-top:10px;">
+          <input type="file" id="visionFile" accept="image/png,image/jpeg,image/webp" />
+          <input type="text" id="importCity" value="Алматы" placeholder="Город" style="width:150px;" />
+          <button class="btn" onclick="runVisionExtract()">👁️ Распознать фото</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>📋 Вариант 2: Текстовый прайс (WhatsApp / Instagram) или CSV</h2>
+        <p class="muted">По одной позиции в строке: <code>iPhone 16 Pro 256GB — 540 000 ₸</code> или CSV: <code>Название;Цена;Город;NEW/USED;Ссылка</code></p>
+        <textarea id="priceTextInput" placeholder="Apple iPhone 16 Pro 256GB Black — 540 000 ₸&#10;Samsung Galaxy S25 Ultra 256GB — 590 000 ₸"></textarea>
+        <div class="row" style="margin-top:10px;">
+          <button class="btn btn-outline" onclick="runTextParse()">Разобрать для предпросмотра</button>
+        </div>
+      </div>
+
+      <div id="previewCard" class="card" style="display:none;">
+        <h2>Предпросмотр распознанных позиций (<span id="previewCount">0</span>)</h2>
+        <table>
+          <thead><tr><th>Товар</th><th>Цена (₸)</th><th>Город</th><th>Состояние</th></tr></thead>
+          <tbody id="previewBody"></tbody>
+        </table>
+        <div class="row" style="margin-top:14px;">
+          <button class="btn btn-ok" onclick="publishPreview()">🚀 Опубликовать в каталог</button>
+        </div>
+      </div>
+      <div id="importMsg" class="msg"></div>
+    </section>
+
+    <!-- Вкладка 3: Мои предложения -->
+    <section id="tab-myOffers" class="panel">
+      <div class="card">
+        <h2>Активные и скрытые предложения магазина</h2>
+        <div class="row">
+          <input type="text" id="offerSearch" placeholder="Поиск по названию..." style="min-width:240px;" />
+          <button class="btn btn-outline" onclick="loadSellerOffers()">Обновить</button>
+        </div>
+        <table>
+          <thead><tr><th>Товар</th><th>Цена</th><th>Город</th><th>Статус</th><th>Действие</th></tr></thead>
+          <tbody id="offersBody"><tr><td colspan="5" class="muted">Выберите магазин...</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Вкладка 4: Заявка на владение / Opt-out -->
+    <section id="tab-claimOrOptout" class="panel">
+      <div class="card">
+        <h2>Заявка на управление магазином или удаление из каталога (Opt-out)</h2>
+        <p class="muted">Если ваш магазин уже есть в каталоге — выберите его ниже, чтобы получить доступ к кабинету или запросить немедленное удаление. После проверки владения администратором доступ откроется (или магазин будет скрыт).</p>
+        <div class="row" style="margin-top:10px;">
+          <select id="claimSellerSelect" style="min-width:260px;"></select>
+          <select id="claimTypeSelect">
+            <option value="manage">Хочу управлять магазином (Opt-in)</option>
+            <option value="opt_out">Не хочу быть в каталоге — скрыть (Opt-out)</option>
+          </select>
+        </div>
+        <div class="row" style="margin-top:10px;">
+          <input type="text" id="claimContact" placeholder="Ваш контакт (WhatsApp / телефон / Instagram)" style="min-width:280px;" />
+          <input type="text" id="claimComment" placeholder="Комментарий / подтверждение владения" style="flex:1; min-width:240px;" />
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <button class="btn" onclick="submitClaim()">Отправить заявку</button>
+        </div>
+        <div id="claimMsg" class="msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>Ваши отправленные заявки</h2>
+        <div id="claimsList" class="muted">Заявок пока нет.</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let portalData = { sellers: [], directory: [], claims: [], authenticated: false, is_admin: false };
+    let previewItems = [];
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function showMsg(id, text, ok = true) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.className = 'msg ' + (ok ? 'ok' : 'err');
+      el.textContent = text;
+    }
+    function switchTab(name, btn) {
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      const panel = document.getElementById('tab-' + name);
+      if (panel) panel.classList.add('active');
+      if (btn) btn.classList.add('active');
+      if (name === 'myOffers') loadSellerOffers();
+    }
+    function currentSellerId() {
+      return document.getElementById('activeSellerSelect').value || '';
+    }
+
+    async function loadOverview() {
+      const r = await fetch('/api/v2/partner/overview', { cache: 'no-store' });
+      const d = await r.json();
+      portalData = d;
+      document.getElementById('userLabel').textContent = d.authenticated ? ('👤 ' + (d.user_label || 'Пользователь')) : 'Гость';
+      document.getElementById('guestNotice').style.display = d.authenticated ? 'none' : 'block';
+      document.getElementById('adminLink').style.display = d.is_admin ? 'inline-block' : 'none';
+
+      const sel = document.getElementById('activeSellerSelect');
+      sel.innerHTML = (d.sellers || []).map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${s.active_offers} тов.)${s.is_active ? '' : ' [СКРЫТ]'}</option>`).join('');
+      if (!d.sellers || d.sellers.length === 0) {
+        sel.innerHTML = '<option value="">Нет подтверждённых магазинов</option>';
+      }
+
+      const csel = document.getElementById('claimSellerSelect');
+      csel.innerHTML = (d.directory || []).map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}${s.is_active ? '' : ' [скрыт]'}</option>`).join('');
+
+      const clEl = document.getElementById('claimsList');
+      if (d.claims && d.claims.length) {
+        clEl.innerHTML = d.claims.map(c => `<div style="padding:6px 0; border-bottom:1px solid var(--border);">
+          <strong>${escapeHtml(c.seller_name)}</strong> · ${c.claim_type === 'opt_out' ? 'Удаление (Opt-out)' : 'Управление'} ·
+          <span class="badge ${c.status === 'approved' ? 'badge-ok' : (c.status === 'rejected' ? 'badge-off' : 'badge-warn')}">${escapeHtml(c.status)}</span>
+        </div>`).join('');
+      } else {
+        clEl.textContent = 'Заявок пока нет.';
+      }
+      onSellerChanged();
+    }
+
+    function onSellerChanged() {
+      const sid = currentSellerId();
+      const s = (portalData.sellers || []).find(x => x.id === sid);
+      const sum = document.getElementById('sellerSummary');
+      const acts = document.getElementById('sellerVisibilityActions');
+      if (!s) {
+        sum.textContent = 'У вас пока нет подтверждённых магазинов. Подайте заявку во вкладке «Заявка на владение / удаление».';
+        acts.style.display = 'none';
+        return;
+      }
+      sum.innerHTML = `
+        <div class="row">
+          <span class="badge ${s.is_active ? 'badge-ok' : 'badge-off'}">${s.is_active ? 'Активен в каталоге' : (s.opt_out ? 'Скрыт (Opt-out)' : 'Скрыт')}</span>
+          <span>Активных предложений: <strong>${s.active_offers}</strong></span>
+          ${s.domain ? '<span>🌐 ' + escapeHtml(s.domain) + '</span>' : ''}
+          ${s.phone ? '<span>📞 ' + escapeHtml(s.phone) + '</span>' : ''}
+        </div>
+      `;
+      acts.style.display = 'flex';
+    }
+
+    async function setVisibility(visible) {
+      const sid = currentSellerId();
+      if (!sid) return;
+      if (!visible && !confirm('Скрыть магазин и все его предложения из каталога KZ Price Hunter?')) return;
+      const r = await fetch(`/api/v2/partner/sellers/${encodeURIComponent(sid)}/visibility`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visible, opt_out: !visible }),
+      });
+      const d = await r.json();
+      if (d.ok) {
+        showMsg('visMsg', visible ? 'Магазин снова показывается в каталоге.' : `Магазин скрыт из каталога (обновлено предложений: ${d.result.offers_updated}).`, true);
+        await loadOverview();
+      } else {
+        showMsg('visMsg', d.error || 'Ошибка', false);
+      }
+    }
+
+    function renderPreview(items) {
+      previewItems = items || [];
+      document.getElementById('previewCount').textContent = previewItems.length;
+      document.getElementById('previewCard').style.display = previewItems.length ? 'block' : 'none';
+      document.getElementById('previewBody').innerHTML = previewItems.map(it => `
+        <tr>
+          <td>${escapeHtml(it.title)}</td>
+          <td><strong>${Number(it.price).toLocaleString('ru-RU')} ₸</strong></td>
+          <td>${escapeHtml(it.city || 'Алматы')}</td>
+          <td>${escapeHtml(it.condition || 'NEW')}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function runTextParse() {
+      const sid = currentSellerId();
+      if (!sid) return showMsg('importMsg', 'Сначала выберите подтверждённый магазин.', false);
+      const r = await fetch(`/api/v2/partner/sellers/${encodeURIComponent(sid)}/import-text`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: document.getElementById('priceTextInput').value, city: document.getElementById('importCity').value }),
+      });
+      const d = await r.json();
+      if (d.ok) {
+        renderPreview(d.items || []);
+        showMsg('importMsg', `Распознано позиций: ${(d.items || []).length}`, true);
+      } else {
+        showMsg('importMsg', d.error || 'Ошибка разбора', false);
+      }
+    }
+
+    async function runVisionExtract() {
+      const sid = currentSellerId();
+      if (!sid) return showMsg('importMsg', 'Сначала выберите подтверждённый магазин.', false);
+      const file = document.getElementById('visionFile').files[0];
+      if (!file) return showMsg('importMsg', 'Выберите файл скриншота или фото прайса.', false);
+      showMsg('importMsg', 'Распознаём изображение через локальную Vision-модель (5–15 сек)...', true);
+      const fd = new FormData();
+      fd.append('image', file);
+      fd.append('city', document.getElementById('importCity').value || 'Алматы');
+      const r = await fetch(`/api/v2/partner/sellers/${encodeURIComponent(sid)}/vision-extract`, { method: 'POST', body: fd });
+      const d = await r.json();
+      if (d.ok) {
+        renderPreview(d.items || []);
+        showMsg('importMsg', `Vision распознал позиций: ${(d.items || []).length}`, true);
+      } else {
+        showMsg('importMsg', d.error || 'Не удалось распознать', false);
+      }
+    }
+
+    async function publishPreview() {
+      const sid = currentSellerId();
+      if (!sid || !previewItems.length) return;
+      const r = await fetch(`/api/v2/partner/sellers/${encodeURIComponent(sid)}/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: previewItems, city: document.getElementById('importCity').value || 'Алматы' }),
+      });
+      const d = await r.json();
+      if (d.ok) {
+        showMsg('importMsg', `Опубликовано в каталог: ${d.published} позиций!`, true);
+        previewItems = [];
+        document.getElementById('previewCard').style.display = 'none';
+        await loadOverview();
+      } else {
+        showMsg('importMsg', d.error || 'Ошибка публикации', false);
+      }
+    }
+
+    async function loadSellerOffers() {
+      const sid = currentSellerId();
+      const body = document.getElementById('offersBody');
+      if (!sid) { body.innerHTML = '<tr><td colspan="5" class="muted">Нет выбранного магазина.</td></tr>'; return; }
+      const q = document.getElementById('offerSearch').value || '';
+      const r = await fetch(`/api/v2/partner/sellers/${encodeURIComponent(sid)}/offers?q=${encodeURIComponent(q)}`, { cache: 'no-store' });
+      const d = await r.json();
+      if (!d.ok) { body.innerHTML = `<tr><td colspan="5" class="muted">${escapeHtml(d.error || 'Ошибка')}</td></tr>`; return; }
+      if (!d.offers.length) { body.innerHTML = '<tr><td colspan="5" class="muted">Предложений пока нет.</td></tr>'; return; }
+      body.innerHTML = d.offers.map(o => `
+        <tr>
+          <td>${escapeHtml(o.title)}</td>
+          <td><strong>${Number(o.price).toLocaleString('ru-RU')} ₸</strong></td>
+          <td>${escapeHtml(o.city || '')}</td>
+          <td><span class="badge ${o.is_active ? 'badge-ok' : 'badge-off'}">${o.is_active ? 'Активно' : 'Снято'}</span></td>
+          <td>
+            <button class="btn btn-outline" style="padding:5px 10px; font-size:0.8rem;" onclick="toggleOffer('${escapeHtml(o.id)}', ${o.is_active ? 'false' : 'true'})">
+              ${o.is_active ? 'Снять' : 'Вернуть'}
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function toggleOffer(offerId, isActive) {
+      const sid = currentSellerId();
+      if (!sid) return;
+      await fetch(`/api/v2/partner/sellers/${encodeURIComponent(sid)}/offers/${encodeURIComponent(offerId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: isActive }),
+      });
+      loadSellerOffers();
+    }
+
+    async function submitClaim() {
+      const r = await fetch('/api/v2/partner/claims', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          seller_id: document.getElementById('claimSellerSelect').value,
+          claim_type: document.getElementById('claimTypeSelect').value,
+          contact: document.getElementById('claimContact').value,
+          comment: document.getElementById('claimComment').value,
+        }),
+      });
+      const d = await r.json();
+      if (d.ok) {
+        showMsg('claimMsg', 'Заявка отправлена администратору на проверку.', true);
+        await loadOverview();
+      } else {
+        showMsg('claimMsg', d.error || 'Нужно войти через Telegram, чтобы отправить заявку.', false);
+      }
+    }
+
+    loadOverview();
+  </script>
+</body>
+</html>
