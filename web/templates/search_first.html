@@ -6746,7 +6746,8 @@
         <div class="quick-chips-wrapper">
           <button class="quick-chip active" onclick="applyQuickFilter('')">📦 Все товары</button>
           <button class="quick-chip" onclick="applyQuickFilter('condition=NEW')">✨ Новые</button>
-          <button class="quick-chip" onclick="applyQuickFilter('condition=USED')">🔄 Б/у</button>
+          <button class="quick-chip" onclick="applyQuickFilter('condition=USED')">♻️ Б/У и уценка</button>
+          <button class="quick-chip" onclick="applyQuickFilter('installment=1')">💳 Рассрочка 0%</button>
           <button class="quick-chip" onclick="applyQuickFilter('sort=discount')">🏷 Скидки</button>
         </div>
       </div>
@@ -6949,6 +6950,10 @@
           <div class="filter-group">
             <div class="filter-title">Условия покупки</div>
             <label class="filter-checkbox-label">
+              <input type="checkbox" id="filterInstallment" onchange="applyCurrentFilters(true)" />
+              <span>💳 Рассрочка 0% (Kaspi / Halyk)</span>
+            </label>
+            <label class="filter-checkbox-label">
               <input type="checkbox" id="filterGift" onchange="applyCurrentFilters(true)" />
               <span>🎁 Только с подарком</span>
             </label>
@@ -6981,6 +6986,12 @@
                 <option value="sellers_count">Больше продавцов</option>
               </select>
             </div>
+          </div>
+
+          <!-- Quick Results Toggle Bar (Installment / Used) -->
+          <div id="resultsQuickBar" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <button type="button" id="quickToggleInstallment" class="kind-pill" onclick="toggleQuickInstallment()">💳 Рассрочка 0%</button>
+            <button type="button" id="quickToggleUsed" class="kind-pill" onclick="toggleQuickUsed()">♻️ Б/У и восстановленные</button>
           </div>
 
           <!-- Active Filter Chips -->
@@ -11877,6 +11888,7 @@
       AppState.max_price = params.get('max_price') || '';
       AppState.sort = params.get('sort') || 'relevance';
       AppState.page = Math.max(1, parseInt(params.get('page') || '1', 10) || 1);
+      AppState.installment = params.get('installment') === '1' || params.get('installment') === 'true';
       AppState.gift = params.get('gift') === '1';
       AppState.in_stock = params.get('in_stock') === '1' || params.get('in_stock') === 'true';
 
@@ -11889,6 +11901,8 @@
       if (maxP) maxP.value = AppState.max_price;
       const sortSel = document.getElementById('sortSelect');
       if (sortSel) sortSel.value = AppState.sort;
+      const instChk = document.getElementById('filterInstallment');
+      if (instChk) instChk.checked = AppState.installment;
       const giftChk = document.getElementById('filterGift');
       if (giftChk) giftChk.checked = AppState.gift;
       const stockChk = document.getElementById('filterInStock');
@@ -11898,6 +11912,30 @@
       condRadios.forEach(r => {
         r.checked = (r.value === AppState.condition);
       });
+      syncQuickResultToggles();
+    }
+
+    function syncQuickResultToggles() {
+      const bi = document.getElementById('quickToggleInstallment');
+      if (bi) bi.classList.toggle('active', Boolean(AppState.installment));
+      const bu = document.getElementById('quickToggleUsed');
+      if (bu) bu.classList.toggle('active', AppState.condition === 'USED');
+    }
+
+    function toggleQuickInstallment() {
+      const chk = document.getElementById('filterInstallment');
+      if (chk) chk.checked = !AppState.installment;
+      else AppState.installment = !AppState.installment;
+      applyCurrentFilters(true);
+    }
+
+    function toggleQuickUsed() {
+      const nextCond = AppState.condition === 'USED' ? '' : 'USED';
+      document.getElementsByName('filterCondition').forEach(r => {
+        r.checked = (r.value === nextCond);
+      });
+      AppState.condition = nextCond;
+      applyCurrentFilters(true);
     }
 
     function updateSearchUrl() {
@@ -11915,6 +11953,7 @@
       if (AppState.max_price) p.set('max_price', AppState.max_price);
       if (AppState.sort && AppState.sort !== 'relevance') p.set('sort', AppState.sort);
       if (AppState.page > 1) p.set('page', AppState.page);
+      if (AppState.installment) p.set('installment', '1');
       if (AppState.gift) p.set('gift', '1');
       if (AppState.in_stock) p.set('in_stock', '1');
 
@@ -12260,6 +12299,7 @@
         AppState.seller || '',
         String(AppState.min_price || ''),
         String(AppState.max_price || ''),
+        Boolean(AppState.installment),
         Boolean(AppState.gift),
         Boolean(AppState.in_stock),
         attrs,
@@ -12651,6 +12691,7 @@
       if (AppState.sort) p.set('sort', AppState.sort);
       p.set('limit', AppState.limit);
       p.set('page', AppState.page);
+      if (AppState.installment) p.set('installment', '1');
       if (AppState.gift) p.set('gift', '1');
       if (AppState.in_stock) p.set('in_stock', '1');
 
@@ -13687,8 +13728,11 @@
       const cond = document.querySelector('input[name="filterCondition"]:checked');
       if (cond) AppState.condition = cond.value;
 
+      const instChkEl = document.getElementById('filterInstallment');
+      AppState.installment = Boolean(instChkEl && instChkEl.checked);
       AppState.gift = document.getElementById('filterGift').checked;
       AppState.in_stock = document.getElementById('filterInStock').checked;
+      syncQuickResultToggles();
 
       if (keepPanelOpen !== true) closeMobileFilters();
 
@@ -13708,6 +13752,7 @@
       AppState.seller = '';
       AppState.min_price = '';
       AppState.max_price = '';
+      AppState.installment = false;
       AppState.gift = false;
       AppState.in_stock = false;
       AppState.page = 1;
@@ -13717,10 +13762,13 @@
       if (minP) minP.value = '';
       const maxP = document.getElementById('filterMaxPrice');
       if (maxP) maxP.value = '';
+      const instChk = document.getElementById('filterInstallment');
+      if (instChk) instChk.checked = false;
       const giftChk = document.getElementById('filterGift');
       if (giftChk) giftChk.checked = false;
       const stockChk = document.getElementById('filterInStock');
       if (stockChk) stockChk.checked = false;
+      syncQuickResultToggles();
 
       const condRadios = document.getElementsByName('filterCondition');
       condRadios.forEach(r => r.checked = (r.value === ''));

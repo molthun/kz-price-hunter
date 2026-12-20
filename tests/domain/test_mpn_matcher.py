@@ -153,6 +153,32 @@ class TestMpnMatcher(unittest.TestCase):
         )
         self.assertIsNone(extract_strict_device_key("Ремень для стиральной машины LG F2V5HS0W", "Стиральные машины"))
 
+    def test_strict_device_key_audio_cpus_and_monitors(self):
+        # Наушники AirPods / Sony WH-1000XM5 (чехол отклоняется)
+        self.assertEqual(
+            extract_strict_device_key("Наушники Apple AirPods Pro 2 USB-C White", "Наушники"),
+            extract_strict_device_key("Беспроводные наушники Apple AirPods Pro 2 (Type-C)", "Наушники"),
+        )
+        self.assertEqual(
+            extract_strict_device_key("Наушники Sony WH-1000XM5 Black", "Наушники"),
+            extract_strict_device_key("Полноразмерные наушники Sony WH1000XM5 Midnight Blue", "Наушники"),
+        )
+        self.assertIsNone(extract_strict_device_key("Чехол для Apple AirPods Pro 2", "Наушники"))
+
+        # Процессоры: BOX и OEM разделяются, ноутбук с Ryzen не получает CPU-ключ
+        k_box = extract_strict_device_key("Процессор AMD Ryzen 7 7800X3D BOX", "Процессоры")
+        k_oem = extract_strict_device_key("Процессор AMD Ryzen 7 7800X3D OEM", "Процессоры")
+        self.assertEqual(k_box, "cpu:amd:ryzen_7800x3d:box")
+        self.assertEqual(k_oem, "cpu:amd:ryzen_7800x3d:oem")
+        self.assertNotEqual(k_box, k_oem)
+        self.assertIsNone(extract_strict_device_key("Ноутбук ASUS ROG Ryzen 7 7800X3D", "Ноутбуки"))
+
+        # Мониторы: бренд + заводской код
+        self.assertEqual(
+            extract_strict_device_key("Монитор 27\" LG UltraGear 27GR75Q-B IPS 165Hz", "Мониторы"),
+            extract_strict_device_key("Игровой монитор LG 27GR75Q-B черный", "Мониторы"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

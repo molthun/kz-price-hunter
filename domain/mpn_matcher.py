@@ -48,7 +48,7 @@ _PREFERRED_SELLERS = {"shopkz", "technodom", "sulpak", "kaspi", "halyk", "alstyl
 # Исключения для второго слоя склейки (смартфоны / планшеты / консоли): только новые устройства, без аксессуаров
 _DEVICE_EXCLUDE_RE = re.compile(
     r"(?i)(?:^|[^a-zа-яё0-9])("
-    r"чехол|стекл[оа]|пленк|плёнк|кабел|заряд|блок\s+питания|адаптер|наушник|ремешок|браслет|"
+    r"чехол|стекл[оа]|пленк|плёнк|кабел|заряд|блок\s+питания|адаптер|ремешок|браслет|амбушюр|"
     r"держател|подставк|бампер|накладк|аккумулятор|батаре|дисплей|матриц|экран\s+для|шлейф|"
     r"корпус\s+для|геймпад|джойстик|контроллер|игра\s+для|диск\s+для|подписк|карта\s+оплат|"
     r"стилус|клавиатур|мышь|док-?станц|переходник|хаб|разветвител|сумк|рюкзак|коробк|набор|"
@@ -100,6 +100,13 @@ _APPLIANCE_EXCLUDE_RE = re.compile(
     r"уплотнител|полк[аи]\s+для|кронштейн|подставк|чехол|пульт|тэн\b|насос\s+слив|ремень\s+для|"
     r"средство\s+для|таблетк|соль\s+для|порошок|капсул|ополаскивател)"
 )
+_AIRPODS_RE = re.compile(r"\bairpods\s*(pro\s*2|pro|max|[234])(?=$|[^a-zа-яё0-9])", re.I)
+_GALAXY_BUDS_RE = re.compile(r"\bgalaxy\s+buds\s*([23]\s*pro|[23]|fe|live|plus)(?=$|[^a-zа-яё0-9])", re.I)
+_SONY_AUDIO_RE = re.compile(r"\b(wh|wf)-?1000xm([3456])\b", re.I)
+_RYZEN_CPU_RE = re.compile(r"\bryzen\s+[3579]\s+(\d{4}(?:x3d|xt|x|g|gt|f)?)\b", re.I)
+_INTEL_CPU_RE = re.compile(r"\b(?:core\s+)?(i[3579]-\d{4,5}(?:ks|kf|k|f|t)?|ultra\s+[579]\s+\d{3}(?:kf|k|f)?)\b", re.I)
+_MONITOR_BRANDS = ("lg", "samsung", "asus", "msi", "aoc", "acer", "dell", "xiaomi", "benq", "philips", "viewsonic", "gigabyte", "lenovo", "hp", "iiyama")
+_MONITOR_CODE_RE = re.compile(r"(?<![A-Za-z0-9])((?:24|27|32|34|49|VG|PG|XG|MAG|MPG|G2|G3|G4|G5|G6|G7|S2|S3|U2|P2|Q2|C2|EX|GW|XL|VX|M2|M3)[A-Za-z0-9-]{4,14})(?![A-Za-z0-9])")
 
 
 def extract_strict_device_key(title: str, category: str = "") -> Optional[str]:
@@ -203,6 +210,49 @@ def extract_strict_device_key(title: str, category: str = "") -> Optional[str]:
                         else "dish"
                     )
                     return f"appliance:{kind_tag}:{brand_hit}:{norm_code.lower()}"
+
+    # 9. Популярные наушники (AirPods / Galaxy Buds / Sony WH/WF-1000XM)
+    if any(w in cat_low or w in low for w in ("наушник", "гарнитур", "headphone", "airpods", "galaxy buds", "1000xm")):
+        if "airpods" in low:
+            ma = _AIRPODS_RE.search(low)
+            if ma:
+                mod = re.sub(r"\s+", "", ma.group(1).lower())
+                anc = ":anc" if ("anc" in low or "шумопод" in low) else ""
+                usbc = ":usbc" if ("usb-c" in low or "type-c" in low) else ""
+                return f"audio:apple:airpods_{mod}{anc}{usbc}"
+        if "galaxy buds" in low:
+            mb = _GALAXY_BUDS_RE.search(low)
+            if mb:
+                mod = re.sub(r"\s+", "", mb.group(1).lower())
+                return f"audio:samsung:buds_{mod}"
+        ms = _SONY_AUDIO_RE.search(low)
+        if ms:
+            return f"audio:sony:{ms.group(1).lower()}1000xm{ms.group(2)}"
+
+    # 10. Процессоры (AMD Ryzen / Intel Core) — строго с разделением BOX и OEM
+    if any(w in cat_low or w in low for w in ("процессор", "cpu")) and not any(w in low for w in ("ноутбук", "компьютер", "моноблок", "пк ", "системный блок", "кулер")):
+        pack = "box" if re.search(r"\bbox\b", low) else ("oem" if re.search(r"\boem\b", low) else "std")
+        mr = _RYZEN_CPU_RE.search(low)
+        if mr:
+            return f"cpu:amd:ryzen_{mr.group(1).lower()}:{pack}"
+        mi = _INTEL_CPU_RE.search(low)
+        if mi:
+            code = re.sub(r"\s+", "_", mi.group(1).lower())
+            return f"cpu:intel:{code}:{pack}"
+
+    # 11. Мониторы — бренд + заводской код модели
+    if any(w in cat_low or w in low for w in ("монитор", "monitor")) and not _APPLIANCE_EXCLUDE_RE.search(low):
+        mbrand = next((b for b in _MONITOR_BRANDS if re.search(rf"\b{re.escape(b)}\b", low)), None)
+        if mbrand:
+            for mc in _MONITOR_CODE_RE.finditer(t):
+                raw_code = mc.group(1).strip("-")
+                if len(raw_code) < 5 or _SPEC_TOKEN_RE.match(raw_code):
+                    continue
+                letters = sum(c.isalpha() for c in raw_code)
+                digits = sum(c.isdigit() for c in raw_code)
+                if letters >= 2 and digits >= 2 and not raw_code.islower():
+                    norm_code = re.sub(r"[^A-Z0-9]", "", raw_code.upper())
+                    return f"monitor:{mbrand}:{norm_code.lower()}"
 
     return None
 
