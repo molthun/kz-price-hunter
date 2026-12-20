@@ -438,6 +438,8 @@ USER_DEFAULTS = {
     "preferred_shoe_size": "",
     "preferred_clothing_size": "",
     "preferred_kids_height": "",
+    "preferred_height": "",
+    "family_sizes": [],
 
     # Магазины в ленте алертов и уведомлениях
     "alert_shops": _all_shops_enabled(),
@@ -1015,6 +1017,26 @@ def validate_user_settings(new_settings, current=None):
             if len(heights) != 1:
                 raise ValueError("Некорректный рост ребёнка")
             clean["preferred_kids_height"] = heights[0]
+    if "preferred_height" in clean:
+        clean["preferred_height"] = str(clean["preferred_height"] or "").strip()[:16]
+    if "family_sizes" in clean:
+        raw_fam = clean["family_sizes"]
+        if not isinstance(raw_fam, list):
+            raise ValueError("Некорректный список семейных размеров")
+        sanitized_fam = []
+        for entry in raw_fam[:15]:
+            if not isinstance(entry, dict):
+                continue
+            role = "adult" if str(entry.get("role") or "").strip().lower() == "adult" else "child"
+            sanitized_fam.append({
+                "name": str(entry.get("name") or "").strip()[:40],
+                "role": role,
+                "shoe": str(entry.get("shoe") or "").strip()[:10],
+                "clothing": str(entry.get("clothing") or "").strip().upper()[:12],
+                "height": str(entry.get("height") or "").strip().lower()[:16],
+                "diaper": str(entry.get("diaper") or "").strip()[:8],
+            })
+        clean["family_sizes"] = sanitized_fam
     merged = {**merge_user_settings(current or {}), **clean}
     if merged["min_item_price_kzt"] > merged["max_item_price_kzt"]:
         raise ValueError("Мин. цена товара не может быть больше макс. цены")

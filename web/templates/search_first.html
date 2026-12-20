@@ -7347,17 +7347,17 @@
           </div>
         </div>
 
-        <!-- My Sizes Card (v6.45.0) -->
+        <!-- My Sizes Card (v6.89.0: family & kids profiles) -->
         <div class="profile-card" id="profileSizesCard">
           <div class="profile-section-header">
             <div>
-              <h2 class="profile-section-title">👟 Мои размеры</h2>
-              <div class="profile-section-desc">Подсвечивает ваш размер в карточках обуви и одежды и добавляет кнопку быстрого фильтра в поиске</div>
+              <h2 class="profile-section-title">👟 Мои размеры и семья</h2>
+              <div class="profile-section-desc">Подсвечивает ваши размеры и размеры семьи в карточках обуви, одежды и детских товаров</div>
             </div>
           </div>
           <div class="profile-sizes-grid">
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
-              Размер обуви (EU)
+              Моя обувь (EU)
               <select id="profileShoeSize" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой размер обуви">
                 <option value="">Не указан</option>
                 <option value="34">34</option><option value="34.5">34.5</option>
@@ -7376,7 +7376,7 @@
               </select>
             </label>
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
-              Размер одежды
+              Моя одежда
               <select id="profileClothingSize" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой размер одежды">
                 <option value="">Не указан</option>
                 <option value="XXS">XXS</option><option value="XS">XS</option>
@@ -7386,19 +7386,26 @@
               </select>
             </label>
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
-              Рост ребёнка (см)
-              <select id="profileKidsHeight" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Рост ребёнка">
+              Мой рост (см)
+              <select id="profileOwnHeight" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой рост">
                 <option value="">Не указан</option>
-                <option value="рост 80">рост 80</option><option value="рост 86">рост 86</option>
-                <option value="рост 92">рост 92</option><option value="рост 98">рост 98</option>
-                <option value="рост 104">рост 104</option><option value="рост 110">рост 110</option>
-                <option value="рост 116">рост 116</option><option value="рост 122">рост 122</option>
-                <option value="рост 128">рост 128</option><option value="рост 134">рост 134</option>
-                <option value="рост 140">рост 140</option><option value="рост 146">рост 146</option>
-                <option value="рост 152">рост 152</option><option value="рост 158">рост 158</option>
-                <option value="рост 164">рост 164</option>
+                <option value="рост 152">152 см</option><option value="рост 158">158 см</option>
+                <option value="рост 164">164 см</option><option value="рост 170">170 см</option>
+                <option value="рост 176">176 см</option><option value="рост 182">182 см</option>
+                <option value="рост 188">188 см</option><option value="рост 194">194 см</option>
+                <option value="рост 200">200 см</option>
               </select>
             </label>
+          </div>
+          <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color);">
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+              <span style="font-size:0.86rem; font-weight:700; color:var(--text-main);">👨‍👩‍👧‍👦 Семья и дети (до 15 профилей)</span>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn-outline" style="padding:5px 11px; font-size:0.8rem; border-radius:8px; cursor:pointer;" onclick="addFamilySizeProfile('child')">➕ Добавить ребёнка</button>
+                <button type="button" class="btn-outline" style="padding:5px 11px; font-size:0.8rem; border-radius:8px; cursor:pointer;" onclick="addFamilySizeProfile('adult')">➕ Добавить взрослого</button>
+              </div>
+            </div>
+            <div id="profileFamilySizesList" style="display:flex; flex-direction:column; gap:10px;"></div>
           </div>
           <div id="profileSizesState" style="margin-top:8px;font-size:0.8rem;color:var(--text-muted);" role="status"></div>
         </div>
@@ -8332,10 +8339,27 @@
 
     function normalizeUserSizes(raw) {
       const src = raw && typeof raw === 'object' ? raw : {};
+      const legacyKids = typeof src.kidsHeight === 'string' ? src.kidsHeight.trim().toLowerCase() : '';
+      let family = [];
+      if (Array.isArray(src.family)) {
+        family = src.family.slice(0, 15).map(m => ({
+          name: typeof m.name === 'string' ? m.name.trim().slice(0, 40) : '',
+          role: m.role === 'adult' ? 'adult' : 'child',
+          shoe: typeof m.shoe === 'string' ? m.shoe.trim() : '',
+          clothing: typeof m.clothing === 'string' ? m.clothing.trim().toUpperCase() : '',
+          height: typeof m.height === 'string' ? m.height.trim().toLowerCase() : '',
+          diaper: typeof m.diaper === 'string' ? m.diaper.trim() : '',
+        }));
+      } else if (legacyKids) {
+        family = [{ name: 'Ребёнок 1', role: 'child', shoe: '', clothing: '', height: legacyKids, diaper: '' }];
+      }
+      const firstChild = family.find(m => m.role === 'child' && m.height);
       return {
         shoe: typeof src.shoe === 'string' ? src.shoe.trim() : '',
         clothing: typeof src.clothing === 'string' ? src.clothing.trim().toUpperCase() : '',
-        kidsHeight: typeof src.kidsHeight === 'string' ? src.kidsHeight.trim().toLowerCase() : '',
+        ownHeight: typeof src.ownHeight === 'string' ? src.ownHeight.trim().toLowerCase() : '',
+        kidsHeight: firstChild ? firstChild.height : legacyKids,
+        family: family,
       };
     }
 
@@ -8362,7 +8386,9 @@
         const record = {
           shoe: userSizesState.shoe,
           clothing: userSizesState.clothing,
+          ownHeight: userSizesState.ownHeight,
           kidsHeight: userSizesState.kidsHeight,
+          family: userSizesState.family,
         };
         if (owner) record.uid = owner;
         localStorage.setItem(USER_SIZES_STORAGE_KEY, JSON.stringify(record));
@@ -8376,25 +8402,127 @@
       if (!userSizesState) {
         const cached = readUserSizesCache();
         const owner = currentSizesOwner();
-        // Кеш другого аккаунта не показывается; кеш без метки — гостевой или сохранённый до 6.46.1
         userSizesState = (cached && (!cached.owner || cached.owner === owner))
-          ? cached.sizes : { shoe: '', clothing: '', kidsHeight: '' };
+          ? cached.sizes : normalizeUserSizes({});
       }
       return {
         shoe: userSizesState.shoe,
         clothing: userSizesState.clothing,
+        ownHeight: userSizesState.ownHeight,
         kidsHeight: userSizesState.kidsHeight,
+        family: (userSizesState.family || []).map(m => ({ ...m })),
       };
+    }
+
+    function _optsHtml(list, selected, prefix = '', suffix = '') {
+      return '<option value="">Не указан</option>' + list.map(v => {
+        const val = prefix ? (prefix + v) : String(v);
+        return `<option value="${escapeHtml(val)}"${selected === val ? ' selected' : ''}>${escapeHtml(String(v) + suffix)}</option>`;
+      }).join('');
+    }
+
+    function renderFamilySizesList() {
+      const box = document.getElementById('profileFamilySizesList');
+      if (!box) return;
+      const fam = getUserSizes().family || [];
+      if (!fam.length) {
+        box.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted);">Никого не добавлено — если покупаете только для себя, ничего лишнего заполнять не нужно.</div>';
+        return;
+      }
+      const kidHeights = [56,62,68,74,80,86,92,98,104,110,116,122,128,134,140,146,152,158,164,170];
+      const kidShoes = [17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39];
+      const adultShoes = ['34','34.5','35','35.5','36','36.5','37','37.5','38','38.5','39','39.5','40','40.5','41','41.5','42','42.5','43','43.5','44','44.5','45','46','47','48'];
+      const adultCloth = ['XXS','XS','S','M','L','XL','XXL','XXXL'];
+      const diapers = ['1 (2-5 кг)','2 (3-6 кг)','3 (4-9 кг)','4 (7-18 кг)','5 (11-25 кг)','6 (15+ кг)'];
+
+      box.innerHTML = fam.map((m, idx) => {
+        const isChild = m.role !== 'adult';
+        const icon = isChild ? '👶' : '🧑';
+        return `
+          <div style="border:1px solid var(--border-color); border-radius:10px; padding:10px 12px; background:var(--bg-subtle, rgba(148,163,184,0.06));">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+              <span>${icon}</span>
+              <input type="text" value="${escapeHtml(m.name || (isChild ? 'Ребёнок ' + (idx + 1) : 'Взрослый ' + (idx + 1)))}" placeholder="Имя / роль" maxlength="40"
+                style="padding:5px 9px; border-radius:8px; border:1px solid var(--border-color); background:var(--bg-card); color:var(--text-main); font-size:0.84rem; font-weight:600; width:170px;"
+                onchange="updateFamilySizeField(${idx}, 'name', this.value)" />
+              <span style="font-size:0.78rem; color:var(--text-muted);">${isChild ? 'Ребёнок' : 'Взрослый'}</span>
+              <button type="button" onclick="removeFamilySizeProfile(${idx})" title="Удалить профиль"
+                style="margin-left:auto; background:none; border:1px solid var(--border-color); color:var(--text-muted); border-radius:6px; padding:2px 8px; cursor:pointer; font-size:0.8rem;">✕</button>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px;">
+              ${isChild ? `
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
+                  Рост (см)
+                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'height', this.value)">${_optsHtml(kidHeights, m.height, 'рост ', ' см')}</select>
+                </label>
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
+                  Обувь (EU)
+                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'shoe', this.value)">${_optsHtml(kidShoes, m.shoe)}</select>
+                </label>
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
+                  Подгузники
+                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'diaper', this.value)">${_optsHtml(diapers, m.diaper)}</select>
+                </label>
+              ` : `
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
+                  Обувь (EU)
+                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'shoe', this.value)">${_optsHtml(adultShoes, m.shoe)}</select>
+                </label>
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
+                  Одежда
+                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'clothing', this.value)">${_optsHtml(adultCloth, m.clothing)}</select>
+                </label>
+              `}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function addFamilySizeProfile(role) {
+      const sz = getUserSizes();
+      const fam = sz.family || [];
+      if (fam.length >= 15) {
+        if (typeof showToast === 'function') showToast('Максимум 15 профилей семьи');
+        return;
+      }
+      const num = fam.filter(m => m.role === role).length + 1;
+      fam.push({
+        name: role === 'child' ? ('Ребёнок ' + num) : ('Взрослый ' + num),
+        role: role === 'adult' ? 'adult' : 'child',
+        shoe: '', clothing: '', height: '', diaper: '',
+      });
+      setUserSizesState({ ...sz, family: fam });
+      renderFamilySizesList();
+      onUserSizesChanged();
+    }
+
+    function removeFamilySizeProfile(idx) {
+      const sz = getUserSizes();
+      const fam = (sz.family || []).filter((_, i) => i !== idx);
+      setUserSizesState({ ...sz, family: fam });
+      renderFamilySizesList();
+      onUserSizesChanged();
+    }
+
+    function updateFamilySizeField(idx, field, value) {
+      const sz = getUserSizes();
+      const fam = sz.family || [];
+      if (!fam[idx]) return;
+      fam[idx][field] = String(value || '');
+      setUserSizesState({ ...sz, family: fam });
+      onUserSizesChanged();
     }
 
     function syncProfileSizesUI() {
       const sz = getUserSizes();
       const shoeEl = document.getElementById('profileShoeSize');
       const clothEl = document.getElementById('profileClothingSize');
-      const kidsEl = document.getElementById('profileKidsHeight');
+      const ownHEl = document.getElementById('profileOwnHeight');
       if (shoeEl) shoeEl.value = sz.shoe || '';
       if (clothEl) clothEl.value = sz.clothing || '';
-      if (kidsEl) kidsEl.value = sz.kidsHeight || '';
+      if (ownHEl) ownHEl.value = sz.ownHeight || '';
+      renderFamilySizesList();
     }
 
     function onCardSizeChipClick(sizeVal) {
@@ -8406,8 +8534,7 @@
 
     function renderCardSizesHtml(availableSizes) {
       if (!Array.isArray(availableSizes) || availableSizes.length === 0) return '';
-      const mySz = getUserSizes();
-      const mySet = new Set([mySz.shoe, mySz.clothing, mySz.kidsHeight].filter(Boolean));
+      const mySet = new Set(getSavedSizesList());
       const activeSz = (typeof AppState !== 'undefined' && AppState.attributes && AppState.attributes.size)
         ? String(AppState.attributes.size) : '';
       const maxVisible = 6;
@@ -8447,15 +8574,26 @@
 
     function getSavedSizesList() {
       const s = getUserSizes();
-      return [s.shoe, s.clothing, s.kidsHeight].filter(Boolean);
+      const all = [s.shoe, s.clothing, s.ownHeight, s.kidsHeight];
+      (s.family || []).forEach(m => {
+        if (m.shoe) all.push(m.shoe);
+        if (m.clothing) all.push(m.clothing);
+        if (m.height) all.push(m.height);
+      });
+      return [...new Set(all.filter(Boolean))];
     }
 
     // DS-01: номер 42 у кроссовок и у куртки — разные размеры. Обувь сравнивается только с обувью,
     // одежда и рост — только с остальными товарами; без вида товара — со всеми сохранёнными.
     function getSavedSizesForKind(kind) {
       const s = getUserSizes();
-      if (kind === 'shoe') return [s.shoe].filter(Boolean);
-      if (kind === 'apparel') return [s.clothing, s.kidsHeight].filter(Boolean);
+      const fam = s.family || [];
+      if (kind === 'shoe') {
+        return [...new Set([s.shoe, ...fam.map(m => m.shoe)].filter(Boolean))];
+      }
+      if (kind === 'apparel') {
+        return [...new Set([s.clothing, s.ownHeight, s.kidsHeight, ...fam.map(m => m.clothing), ...fam.map(m => m.height)].filter(Boolean))];
+      }
       return getSavedSizesList();
     }
 
@@ -8522,12 +8660,15 @@
       const hasShoe = Object.prototype.hasOwnProperty.call(src, 'preferred_shoe_size');
       const hasCloth = Object.prototype.hasOwnProperty.call(src, 'preferred_clothing_size');
       const hasKids = Object.prototype.hasOwnProperty.call(src, 'preferred_kids_height');
-      if (!hasShoe && !hasCloth && !hasKids) return;
+      const hasFam = Object.prototype.hasOwnProperty.call(src, 'family_sizes');
+      if (!hasShoe && !hasCloth && !hasKids && !hasFam) return;
       // Сервер — источник истины вошедшего пользователя, в том числе пустые значения (очистка)
       setUserSizesState({
         shoe: hasShoe ? String(src.preferred_shoe_size || '') : '',
         clothing: hasCloth ? String(src.preferred_clothing_size || '') : '',
+        ownHeight: String(src.preferred_height || ''),
         kidsHeight: hasKids ? String(src.preferred_kids_height || '') : '',
+        family: hasFam && Array.isArray(src.family_sizes) ? src.family_sizes : undefined,
       });
       syncProfileSizesUI();
       updateDealsMySizesButton();
@@ -8545,7 +8686,9 @@
         body: JSON.stringify({
           preferred_shoe_size: sizes.shoe,
           preferred_clothing_size: sizes.clothing,
+          preferred_height: sizes.ownHeight || '',
           preferred_kids_height: sizes.kidsHeight || '',
+          family_sizes: sizes.family || [],
         }),
       }).then(async resp => {
         if (resp.ok) return { ok: true, error: '' };
@@ -8555,7 +8698,13 @@
     }
 
     function queueUserSizesSave(sizes) {
-      sizesSavePending = { shoe: sizes.shoe, clothing: sizes.clothing, kidsHeight: sizes.kidsHeight || '' };
+      sizesSavePending = {
+        shoe: sizes.shoe,
+        clothing: sizes.clothing,
+        ownHeight: sizes.ownHeight || '',
+        kidsHeight: sizes.kidsHeight || '',
+        family: sizes.family || [],
+      };
       if (!sizesSaveRunning) {
         sizesSaveRunning = (async () => {
           let last = { ok: false, error: '', sizes: null };
@@ -8578,12 +8727,14 @@
     async function onUserSizesChanged() {
       const shoeEl = document.getElementById('profileShoeSize');
       const clothEl = document.getElementById('profileClothingSize');
-      const kidsEl = document.getElementById('profileKidsHeight');
+      const ownHEl = document.getElementById('profileOwnHeight');
       const stateEl = document.getElementById('profileSizesState');
+      const cur = getUserSizes();
       const cacheSaved = setUserSizesState({
-        shoe: shoeEl ? String(shoeEl.value || '') : '',
-        clothing: clothEl ? String(clothEl.value || '') : '',
-        kidsHeight: kidsEl ? String(kidsEl.value || '') : '',
+        shoe: shoeEl ? String(shoeEl.value || '') : cur.shoe,
+        clothing: clothEl ? String(clothEl.value || '') : cur.clothing,
+        ownHeight: ownHEl ? String(ownHEl.value || '') : cur.ownHeight,
+        family: cur.family || [],
       });
       const payload = getUserSizes();
 
@@ -13866,8 +14017,7 @@
 
         if (off.warranty) factsHtml += '<div>Гарантия: ' + escapeHtml(off.warranty) + '</div>';
         if (Array.isArray(off.available_sizes) && off.available_sizes.length > 0) {
-          const mySz = getUserSizes();
-          const mySet = new Set([mySz.shoe, mySz.clothing, mySz.kidsHeight].filter(Boolean));
+          const mySet = new Set(getSavedSizesList());
           const chips = off.available_sizes.slice(0, 24).map(sz => {
             const mine = mySet.has(String(sz));
             return '<span class="offer-size-chip' + (mine ? ' is-my-size' : '') + '"' +
