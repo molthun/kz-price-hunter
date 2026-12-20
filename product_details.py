@@ -163,14 +163,28 @@ def extract_description(html: str, url: str, shop: str) -> str:
             if text:
                 return text
 
-    # 1. Белый Ветер (shop.kz)
+    # 1. Белый Ветер (shop.kz) — сначала проверяем блок «Дефекты / причина уценки» для витринных/уценённых товаров
     if (host.endswith("shop.kz") and "dns-shop" not in host) or "Белый Ветер" in shop:
+        defect_lines = []
+        chars_dl = soup.select_one(".bx_detail_chars")
+        if chars_dl:
+            raw_lines = [l.strip() for l in chars_dl.get_text(separator="\n").splitlines() if l.strip()]
+            defect_keys = ("тип дефекта", "детальное описание дефекта", "причина уценки", "состояние товара", "комплектация")
+            for idx, line in enumerate(raw_lines):
+                if line.lower() in defect_keys and idx + 1 < len(raw_lines):
+                    val = raw_lines[idx + 1]
+                    if val.lower() not in defect_keys and len(val) <= 300:
+                        defect_lines.append(f"• {line}: {val}")
+        defect_prefix = ("⚠️ Причина уценки / состояние:\n" + "\n".join(defect_lines) + "\n\n") if defect_lines else ""
+
         desc_el = soup.select_one(".bx_item_description")
         if desc_el:
             lines = [l for l in desc_el.get_text(separator="\n").splitlines() if l.strip() and l.strip().lower() != "описание"]
-            text = _clean("\n".join(lines))
+            text = _clean(defect_prefix + "\n".join(lines))
             if text:
                 return text
+        if defect_prefix:
+            return _clean(defect_prefix)
         spec_items = []
         for item in soup.select(".dotted-item"):
             n_el = item.select_one(".dotted-item__name")

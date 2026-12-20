@@ -7074,6 +7074,7 @@
         <div class="detail-main-info">
           <div class="card-badges" id="detailBadges"></div>
           <h1 class="detail-title" id="detailProductTitle">Название товара</h1>
+          <div id="detailConditionNotice" hidden style="margin:8px 0 12px; padding:10px 14px; border-radius:10px; border:1px solid rgba(245,158,11,0.45); background:rgba(245,158,11,0.12); color:#fbbf24; font-size:0.86rem; line-height:1.45;"></div>
 
           <div class="detail-price-box">
             <div>
@@ -13945,6 +13946,23 @@
 
       // Main info
       document.getElementById('detailProductTitle').textContent = prod.title || 'Товар';
+      const condNoticeEl = document.getElementById('detailConditionNotice');
+      if (condNoticeEl) {
+        const conds = new Set(offers.map(o => String(o.condition || 'NEW').toUpperCase()));
+        if (conds.size > 0 && !conds.has('NEW')) {
+          if (conds.has('OPEN_BOX')) {
+            condNoticeEl.innerHTML = '<strong>⚠️ Витринный образец / Уценка:</strong> товар не новый (возможны следы витрины, царапины, вскрытая упаковка или неполная комплектация). Точную причину уценки смотрите в блоке «Описание» ниже и на странице магазина.';
+          } else if (conds.has('REFURBISHED')) {
+            condNoticeEl.innerHTML = '<strong>♻️ Восстановленный товар (Trade-in / Refurbished):</strong> проверен и восстановлен продавцом. Уточняйте состояние и гарантию в описании и на странице магазина.';
+          } else if (conds.has('USED')) {
+            condNoticeEl.innerHTML = '<strong>🔄 Товар Б/У:</strong> частное объявление. Внимательно проверяйте состояние, комплектацию и описание продавца перед покупкой.';
+          }
+          condNoticeEl.hidden = false;
+        } else {
+          condNoticeEl.hidden = true;
+          condNoticeEl.innerHTML = '';
+        }
+      }
       const initialImages = [prod.image_url, ...(data.offers || []).map(o => o.image_url)].filter(Boolean);
       renderSourceGallery(initialImages);
 
