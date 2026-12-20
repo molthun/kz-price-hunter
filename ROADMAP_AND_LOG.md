@@ -1,5 +1,12 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.76.0: Закрытие старых маршрутов `/dashboard` и `/monitoring`, ускорение разбора каталога и защита SearXNG от Brave 429
+
+- `web/server.py`: `/dashboard` → 302 `/admin` (админ) или `/`; `/monitoring` → 302 `/admin#monitoringTool` (админ) или `/`; `/?mode=legacy|classic` больше не отдаёт `index.html`.
+- `product_classification.py`: fast-path для однозначных товаров с совпадением правила (`confidence >= 0.9`) без конфликтов в характеристиках (до 120 rule-подтверждений за тик при сохранении лимита 20 вызовов LLM).
+- `product_verify.py` + `searxng`: `SEARCH_MIN_INTERVAL = 10.0`, `DEFAULT_ENGINES = "brave,bing,yahoo"`.
+- `tests/admin/test_legacy_ui_migration.py`: добавлены тесты редиректов `/dashboard` и `/monitoring` для гостя и администратора.
+
 ## 20.12.2026 — 6.75.2: Починка скрапера ITMag (`article.pc[data-ga4-item]`) и пустых категорий Эврики (`0 товаров`)
 
 - `scrapers/itmag.py`: парсинг обновлённых карточек `<article class="pc" data-ga4-item>` (с сохранением fallback на `SchemaListingScraper`).

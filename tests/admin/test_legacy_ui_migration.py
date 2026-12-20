@@ -77,6 +77,28 @@ class TestLegacyUiMigration(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(d.get("releases"))
         self.assertEqual(d["releases"][0]["version"], d["current"])
 
+    async def test_legacy_routes_redirect_to_new_ui(self):
+        r_dash = await self.client.get("/dashboard", allow_redirects=False)
+        self.assertEqual(r_dash.status, 302)
+        self.assertEqual(r_dash.headers.get("Location"), "/")
+
+        r_mon = await self.client.get("/monitoring", allow_redirects=False)
+        self.assertEqual(r_mon.status, 302)
+        self.assertEqual(r_mon.headers.get("Location"), "/")
+
+        from database import init_db, create_session, upsert_user
+        init_db()
+        upsert_user({"id": 777001, "username": "admin_test", "first_name": "Admin"})
+        cookies = {self.auth.SESSION_COOKIE: create_session(777001)}
+
+        r_dash_a = await self.client.get("/dashboard", cookies=cookies, allow_redirects=False)
+        self.assertEqual(r_dash_a.status, 302)
+        self.assertEqual(r_dash_a.headers.get("Location"), "/admin")
+
+        r_mon_a = await self.client.get("/monitoring", cookies=cookies, allow_redirects=False)
+        self.assertEqual(r_mon_a.status, 302)
+        self.assertEqual(r_mon_a.headers.get("Location"), "/admin#monitoringTool")
+
     async def test_admin_ai_settings_endpoint_requires_admin_and_redacts_keys(self):
         # Guest -> 401/403
         r_guest = await self.client.get("/api/admin/settings/ai")

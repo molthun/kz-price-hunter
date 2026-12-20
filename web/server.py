@@ -251,15 +251,15 @@ def _public_user(user):
 
 @routes.get("/")
 async def index_handler(request):
-    """Покупательская главная страница Search-first (KZPH-G2-01) либо классическая панель управления по параметру."""
-    if request.query.get("mode") in ("legacy", "classic") or request.query.get("legacy") in ("1", "true"):
-        return web.FileResponse(TEMPLATES_DIR / "index.html")
+    """Покупательская главная страница Search-first (единый интерфейс, legacy отключён)."""
     return web.FileResponse(TEMPLATES_DIR / "search_first.html")
 
 @routes.get("/dashboard")
 async def dashboard_handler(request):
-    """Классическая панель управления и мониторинга цен (полная обратная совместимость)."""
-    return web.FileResponse(TEMPLATES_DIR / "index.html")
+    """Старая панель /dashboard выведена из эксплуатации: редирект в /admin (админ) или /."""
+    if is_admin(request.get("user")):
+        raise web.HTTPFound("/admin")
+    raise web.HTTPFound("/")
 
 @routes.get("/admin")
 async def admin_page_handler(request):
@@ -5951,8 +5951,10 @@ def _monitoring_active_sources():
 
 @routes.get("/monitoring")
 async def monitoring_page_handler(request):
-    # Сама страница не содержит данных; данные отдаёт /api/admin/monitoring только администратору
-    return web.FileResponse(TEMPLATES_DIR / "monitoring.html")
+    """Старая страница /monitoring выведена из эксплуатации: редирект в /admin#monitoringTool (админ) или /."""
+    if is_admin(request.get("user")):
+        raise web.HTTPFound("/admin#monitoringTool")
+    raise web.HTTPFound("/")
 
 
 @routes.get("/api/admin/monitoring")

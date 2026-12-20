@@ -21,10 +21,10 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 SEARCH_TIMEOUT = 15.0
 RESULTS_PER_QUERY = 6
-# Рабочий пул движков без CAPTCHA (Brave + Bing проверены на живом SearXNG 20.12.2026;
-# DuckDuckGo на ru-ru отдаёт CAPTCHA и отключён).
-SEARCH_MIN_INTERVAL = 3.0
-DEFAULT_ENGINES = "brave,bing"
+# Рабочий пул движков без CAPTCHA (Brave + Bing + Yahoo проверены на живом SearXNG 20.12.2026;
+# пауза 10.0 с предотвращает Brave 429 Too Many Requests; DuckDuckGo отключён из-за CAPTCHA).
+SEARCH_MIN_INTERVAL = 10.0
+DEFAULT_ENGINES = "brave,bing,yahoo"
 # None — поиска ещё не было: monotonic отсчитывается от загрузки машины, и 0.0 сразу после неё дал бы лишнюю паузу
 _last_search = None
 _search_lock = None

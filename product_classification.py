@@ -157,7 +157,9 @@ async def tick(get_conn,ask,model,classifier,limit=20,pause=0.1,can_ask=None,cur
         return cats,version
     cats,version=await db(get_conn,prepare)
     stats={'rule':0,'asked':0,'applied':0,'failed':0,'web_assisted':0}
-    for _ in range(limit):
+    max_iters=max(limit, min(limit*6, 120))
+    for _ in range(max_iters):
+        if stats['asked']>=limit:break
         if can_ask is not None and not can_ask():break
         request=await db(get_conn,lambda c:ClassificationRepository(c).claim(version))
         if not request:break
@@ -179,8 +181,17 @@ async def tick(get_conn,ask,model,classifier,limit=20,pause=0.1,can_ask=None,cur
             if evidence_rule and evidence_rule.category_id in {c['id'] for c in cats} and evidence_rule.source in ('rule_title','rule_accessory') and evidence_rule.confidence>=0.9:
                 strong=evidence_rule
         chosen=None;used_model=model
-        if strong and strong.category_name==product['category'] and not request['forced'] and not product.get('source_facts') and not product.get('catalog_facts'):
-            chosen=dict(category_id=strong.category_id,confidence=strong.confidence,reason='Тип товара явно указан в названии',apply=True)
+        from classification_facts import conflicts as _facts_conflict
+        _constraint=source_constraint(product.get('source_facts',[]))
+        _rule_safe=(
+            strong is not None
+            and strong.category_name==product['category']
+            and not request['forced']
+            and (not _constraint or _constraint==strong.category_id)
+            and not _facts_conflict(product.get('source_facts',[]))
+        )
+        if _rule_safe:
+            chosen=dict(category_id=strong.category_id,confidence=strong.confidence,reason='Тип товара явно подтверждён правилом без противоречий',apply=True)
             stats['rule']+=1;used_model='rule'
         else:
             try:
