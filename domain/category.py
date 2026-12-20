@@ -738,6 +738,19 @@ MASTER_TAXONOMY: List[Category] = [
             "color": {"label": "Цвет", "type": "string"},
         },
     ),
+    Category(
+        id="jewelry",
+        parent_id="clothing",
+        name="Ювелирные изделия и бижутерия",
+        icon="💍",
+        search_priority=66,
+        aliases=["ювелирные изделия", "ювелирные украшения", "бижутерия", "серьги", "кольца ювелирные", "подвески", "цепочки", "браслеты", "kari jewelry"],
+        attributes_schema={
+            "type": {"label": "Вид украшения", "type": "string"},
+            "material": {"label": "Металл / Материал", "type": "string"},
+            "color": {"label": "Цвет", "type": "string"},
+        },
+    ),
 
     # 4. Продукты питания (L1)
     Category(

@@ -341,7 +341,27 @@ def prepare_legacy_offer_v2(
         if _sec_id and _sec_id in _tax_names:
             clean_category = _tax_names[_sec_id]
         elif category and _NOT_A_SECTION_RE.search(category):
-            clean_category = "Электроника"
+            _SELLER_FALLBACK_CATEGORY = {
+                "kari": "Одежда и обувь",
+                "intertop": "Одежда и обувь",
+                "kimex": "Одежда и обувь",
+                "12mesyatsev": "Инструменты и ремонт",
+                "komfort": "Инструменты и ремонт",
+                "masterok": "Инструменты и ремонт",
+                "lemana": "Инструменты и ремонт",
+                "mebelkz": "Мебель",
+                "askona": "Мебель",
+                "zeta": "Мебель",
+                "magnum": "Продукты питания",
+                "arbuz": "Продукты питания",
+                "vkusmart": "Продукты питания",
+                "zoomarket": "Зоотовары",
+                "detmir": "Детские товары",
+                "franz_house": "Красота и здоровье",
+                "europharma": "Красота и здоровье",
+                "iteka": "Красота и здоровье",
+            }
+            clean_category = _SELLER_FALLBACK_CATEGORY.get(seller_slug, "Другое")
         else:
             clean_category = category or "Другое"
     brand = (_cls_res.brand if _cls_res else None) or (str(product.get("brand") or "").strip() or None)
