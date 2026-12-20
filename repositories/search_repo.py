@@ -980,28 +980,19 @@ class SearchRepository(BaseRepository):
         return [products_map[pid] for pid in ordered_product_ids if products_map[pid]["offers"]]
 
     def _matched_table_expr(self, ids_sql: str, ids_params: list) -> tuple[str, list]:
-        """Materialize matching product IDs into a per-connection TEMP TABLE once per unique query."""
-        cache = getattr(self, "_matched_temp_cache", None)
+        """Materialize matching product IDs into a lock-free read-only json_each(?) table expression."""
+        cache = getattr(self, "_matched_json_cache", None)
         if cache is None:
             cache = {}
-            self._matched_temp_cache = cache
+            self._matched_json_cache = cache
         changes = getattr(self.conn, "total_changes", 0)
         key = (ids_sql, tuple(ids_params), changes)
-        tbl = cache.get(key)
-        if tbl:
-            return tbl, []
-        tbl = f"_m_ids_{len(cache)}"
-        try:
-            self.conn.execute(f"DROP TABLE IF EXISTS temp.{tbl}")
-            self.conn.execute(f"CREATE TEMP TABLE {tbl} (id TEXT PRIMARY KEY)")
-            self.conn.execute(f"INSERT OR IGNORE INTO temp.{tbl} (id) {ids_sql}", ids_params)
-            # Re-read total_changes AFTER our own temp insert so subsequent calls on the same conn hit cache
-            new_changes = getattr(self.conn, "total_changes", changes)
-            cache[(ids_sql, tuple(ids_params), new_changes)] = tbl
-            cache[key] = tbl
-            return tbl, []
-        except sqlite3.OperationalError:
-            return f"({ids_sql})", list(ids_params)
+        ids_json = cache.get(key)
+        if ids_json is None:
+            rows = self.fetchall(ids_sql, ids_params)
+            ids_json = json.dumps([r["id"] if isinstance(r, dict) else r[0] for r in rows])
+            cache[key] = ids_json
+        return "(SELECT value AS id FROM json_each(?))", [ids_json]
 
     def count_search_products(
         self,

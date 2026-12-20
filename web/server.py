@@ -1396,6 +1396,8 @@ async def search_v2_handler(request):
     import local_search
     req_ip = client_ip(request)
     browse_cache = getattr(getattr(request, "app", None), "get", lambda *_: None)("search_browse_cache")
+    if not isinstance(browse_cache, BoundedTTLCache):
+        browse_cache = None
     if phase != "final" and browse_cache is not None:
         cached_browse = browse_cache.get(preview_sig)
         if cached_browse is not None:
@@ -1445,6 +1447,8 @@ async def search_v2_handler(request):
         if local_search.enabled():
             from database import get_connection
             cat_ctx_cache = getattr(getattr(request, "app", None), "get", lambda *_: None)("catalog_context_cache")
+            if not isinstance(cat_ctx_cache, BoundedTTLCache):
+                cat_ctx_cache = None
             categories = cat_ctx_cache.get("default") if cat_ctx_cache is not None else None
             if categories is None:
                 def _context():
