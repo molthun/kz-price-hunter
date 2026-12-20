@@ -59,6 +59,7 @@ SHOP_KEYS = {
     "kimex": "KIMEX",
     "europharma": "Europharma",
     "french_house": "Французский Дом",
+    "pulser": "Pulser",
 }
 
 # Региональная политика источников (docs/REGIONAL_PRICING.md):
@@ -106,6 +107,7 @@ SHOP_REGIONAL_POLICY = {
     "kimex": {"mode": "single_price_kz", "scan_cities": ("Казахстан",), "target_cities": ("Казахстан",), "delivery_kz": True, "city_mechanism": "none"},
     "europharma": {"mode": "multi_city_price", "scan_cities": ("Алматы",), "target_cities": ("Алматы", "Астана"), "delivery_kz": False, "city_mechanism": "api:city"},
     "french_house": {"mode": "single_price_kz", "scan_cities": ("Казахстан",), "target_cities": ("Казахстан",), "delivery_kz": True, "city_mechanism": "none"},
+    "pulser": {"mode": "single_price_kz", "scan_cities": ("Алматы",), "target_cities": ("Казахстан",), "delivery_kz": True, "city_mechanism": "none"},
 }
 
 
@@ -1755,6 +1757,29 @@ FRENCH_HOUSE_CATEGORIES = [
     {"name": "Французский Дом: 🛁 Уход за телом", "url": "https://french-house.kz/catalog/ukhodovye-sredstva/telo/", "master": "beauty_health", "max_pages": 10},
     {"name": "Французский Дом: 💆‍♀️ Уход за волосами", "url": "https://french-house.kz/catalog/ukhodovye-sredstva/volosy/", "master": "beauty_health", "max_pages": 10},
     {"name": "Французский Дом: 🎁 Подарочные наборы", "url": "https://french-house.kz/catalog/nabory/", "master": "beauty_health", "max_pages": 10},
+]
+
+# 38. Pulser (pulser.kz) — компьютеры, ноутбуки, комплектующие, периферия
+PULSER_CATEGORIES = [
+    {"name": "Pulser: 💻 Ноутбуки", "url": "https://pulser.kz/category/noutbuki-notebook", "master": "laptops", "max_pages": 15},
+    {"name": "Pulser: 🎮 Видеокарты", "url": "https://pulser.kz/category/videokarty-videocard", "master": "pc_components", "max_pages": 15},
+    {"name": "Pulser: ⚙️ Процессоры", "url": "https://pulser.kz/category/processory-cpu", "master": "pc_components", "max_pages": 15},
+    {"name": "Pulser: 🧩 Материнские платы", "url": "https://pulser.kz/category/materinskie-platy-motherboard", "master": "pc_components", "max_pages": 15},
+    {"name": "Pulser: 🧠 Оперативная память", "url": "https://pulser.kz/category/moduli-operativnoj-pamati-ram", "master": "pc_components", "max_pages": 15},
+    {"name": "Pulser: 💾 SSD накопители", "url": "https://pulser.kz/category/tverdotel-nye-nakopiteli-ssd", "master": "pc_components", "max_pages": 15},
+    {"name": "Pulser: 💿 Жесткие диски", "url": "https://pulser.kz/category/zestkie-diski-hdd", "master": "pc_components", "max_pages": 10},
+    {"name": "Pulser: 🔌 Блоки питания", "url": "https://pulser.kz/category/bloki-pitania-atx-power-supply", "master": "pc_components", "max_pages": 10},
+    {"name": "Pulser: 🖥 Корпуса", "url": "https://pulser.kz/category/korpusa-case", "master": "pc_components", "max_pages": 10},
+    {"name": "Pulser: ❄️ Кулеры для процессоров", "url": "https://pulser.kz/category/kulery-dla-processorov-cooler-for-cpu", "master": "pc_components", "max_pages": 10},
+    {"name": "Pulser: 🖥 Мониторы", "url": "https://pulser.kz/category/monitory-monitor", "master": "monitors", "max_pages": 15},
+    {"name": "Pulser: ⌨️ Клавиатуры", "url": "https://pulser.kz/category/klaviatury-aksessuary-keyboard-accessories", "master": "peripherals", "max_pages": 10},
+    {"name": "Pulser: 🖱 Мыши", "url": "https://pulser.kz/category/mysi-kovriki-mouse-pad", "master": "peripherals", "max_pages": 10},
+    {"name": "Pulser: 🎧 Наушники", "url": "https://pulser.kz/category/nausniki-headphones", "master": "audio", "max_pages": 10},
+    {"name": "Pulser: 🎧 Гарнитуры", "url": "https://pulser.kz/category/garnitury-headset", "master": "audio", "max_pages": 10},
+    {"name": "Pulser: 📡 Wi-Fi роутеры", "url": "https://pulser.kz/category/setevye-i-besprovodnye-marsrutizatory-router-wifi", "master": "networking", "max_pages": 10},
+    {"name": "Pulser: 🖨 Принтеры и МФУ", "url": "https://pulser.kz/category/printery-mfu-printer", "master": "office", "max_pages": 10},
+    {"name": "Pulser: 🔋 ИБП и стабилизаторы", "url": "https://pulser.kz/category/besperebojnoe-pitanie-stabilizatory-ups", "master": "pc_components", "max_pages": 10},
+    {"name": "Pulser: 🕹 Игровые консоли", "url": "https://pulser.kz/category/igrovye-konsoli-i-aksessuary", "master": "consoles", "max_pages": 10},
 ]
 
 # 36. Wildberries Казахстан (отключён решением владельца из-за антибот-защиты WBAAS)
