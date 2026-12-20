@@ -35,7 +35,7 @@ def is_classified_spam_title(title: str) -> bool:
 
 
 def fetch_offer_image_ram(image_url: str, timeout: float = 8.0) -> Tuple[Optional[bytes], str]:
-    """Скачивает фото объявления в RAM с проверкой MIME и лимитом размера (не пишет на диск)."""
+    """Скачивает фото объявления в RAM, нормализует в JPEG <= 768px (совместимость с Ollama Vision) и не пишет на диск."""
     url = (image_url or "").strip()
     if not url.startswith(("http://", "https://")):
         return None, "image/jpeg"
@@ -46,7 +46,18 @@ def fetch_offer_image_ram(image_url: str, timeout: float = 8.0) -> Tuple[Optiona
         mime = (r.headers.get("content-type") or "image/jpeg").split(";", 1)[0].strip().lower()
         if mime not in ALLOWED_IMAGE_MIMES:
             return None, "image/jpeg"
-        return r.content, ("image/jpeg" if mime == "image/jpg" else mime)
+        try:
+            import io
+            from PIL import Image
+            with Image.open(io.BytesIO(r.content)) as im:
+                im = im.convert("RGB")
+                im.thumbnail((768, 768))
+                out = io.BytesIO()
+                im.save(out, format="JPEG", quality=85)
+                return out.getvalue(), "image/jpeg"
+        except Exception:
+            # Если файл битый или неподдерживаемый — не отправляем его в Vision, чтобы не ловить HTTP 400
+            return None, "image/jpeg"
     except Exception:
         return None, "image/jpeg"
 

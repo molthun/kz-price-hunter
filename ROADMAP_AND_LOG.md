@@ -1,5 +1,9 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.87.3: Нормализация фото в JPEG для Ollama Vision (устранение ошибок декодирования)
+
+- `domain/used_ai_identifier.py`: `fetch_offer_image_ram` конвертирует скачанные фото в `RGB JPEG <= 768px` в RAM через Pillow, исключая `mtmd_helper_bitmap_init_impl: failed to decode buffer` (`HTTP 400`) в Ollama.
+
 ## 20.12.2026 — 6.87.2: Догрузка описаний для OLX.kz, Breezy.kz, Pulser, Al-Style и Kari
 
 - `product_details.py`: добавлены `pulser.kz`, `al-style.kz`, `olx.kz`, `breezy.kz`, `kz.kari.com` в `STORE_DOMAINS` и извлечение `[data-cy="ad_description"]` для OLX.kz.
