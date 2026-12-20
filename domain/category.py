@@ -696,6 +696,48 @@ MASTER_TAXONOMY: List[Category] = [
             "color": {"label": "Цвет", "type": "string"},
         },
     ),
+    Category(
+        id="kids_clothing",
+        parent_id="clothing",
+        name="Детская одежда",
+        icon="🧥",
+        search_priority=69,
+        aliases=["детская одежда", "одежда для детей", "одежда для мальчиков", "одежда для девочек", "школьная форма", "комбинезон детский"],
+        attributes_schema={
+            "type": {"label": "Вид одежды", "type": "string"},
+            "season": {"label": "Сезон", "type": "string"},
+            "apparel_size": {"label": "Размер / рост", "type": "string"},
+            "color": {"label": "Цвет", "type": "string"},
+        },
+    ),
+    Category(
+        id="bags_accessories",
+        parent_id="clothing",
+        name="Сумки и кожгалантерея",
+        icon="👜",
+        search_priority=68,
+        aliases=["сумки", "рюкзаки", "кошельки", "ремни", "шапки", "шарфы", "перчатки", "очки солнцезащитные", "зонт", "чемоданы"],
+        attributes_schema={
+            "type": {"label": "Вид изделия", "type": "string"},
+            "gender": {"label": "Пол", "type": "string"},
+            "material": {"label": "Материал", "type": "string"},
+            "color": {"label": "Цвет", "type": "string"},
+        },
+    ),
+    Category(
+        id="underwear_socks",
+        parent_id="clothing",
+        name="Бельё и носки",
+        icon="🧦",
+        search_priority=67,
+        aliases=["нижнее белье", "носки", "колготки", "пижамы", "термобелье", "трусы", "бюстгальтеры", "домашняя одежда"],
+        attributes_schema={
+            "type": {"label": "Вид изделия", "type": "string"},
+            "gender": {"label": "Пол", "type": "string"},
+            "apparel_size": {"label": "Размер", "type": "string"},
+            "color": {"label": "Цвет", "type": "string"},
+        },
+    ),
 
     # 4. Продукты питания (L1)
     Category(
@@ -746,12 +788,74 @@ MASTER_TAXONOMY: List[Category] = [
         name="Напитки и соки",
         icon="🧃",
         search_priority=60,
-        aliases=["напитки", "соки", "вода", "газировка", "чай", "кофе"],
+        aliases=["напитки", "соки", "вода", "газировка", "лимонад", "энергетики", "квас"],
         attributes_schema={
             "type": {"label": "Тип напитка", "type": "string"},
             "volume_ml": {"label": "Объем", "type": "string"},
             "pack_weight": {"label": "Вес упаковки", "type": "string"},
+            "pieces_count": {"label": "Количество в упаковке", "type": "string"},
+        },
+    ),
+    Category(
+        id="sweets_snacks",
+        parent_id="food",
+        name="Сладости и снеки",
+        icon="🍫",
+        search_priority=64,
+        aliases=["сладости", "кондитерские изделия", "шоколад", "конфеты", "печенье", "вафли", "мармелад", "чипсы", "снеки", "орехи и сухофрукты", "батончики"],
+        attributes_schema={
+            "type": {"label": "Вид сладости / снека", "type": "string"},
+            "pack_weight": {"label": "Вес упаковки", "type": "string"},
+        },
+    ),
+    Category(
+        id="tea_coffee",
+        parent_id="food",
+        name="Чай и кофе",
+        icon="☕",
+        search_priority=63,
+        aliases=["чай", "кофе", "кофе в зернах", "кофе молотый", "кофе растворимый", "капсулы кофе", "какао", "цикорий"],
+        attributes_schema={
+            "type": {"label": "Вид напитка", "type": "string"},
+            "pack_weight": {"label": "Вес упаковки", "type": "string"},
             "pieces_count": {"label": "Количество пакетиков / капсул", "type": "string"},
+        },
+    ),
+    Category(
+        id="grocery",
+        parent_id="food",
+        name="Бакалея и соусы",
+        icon="🍝",
+        search_priority=62,
+        aliases=["бакалея", "макароны", "крупы", "рис", "гречка", "мука", "масло растительное", "соусы", "майонез", "кетчуп", "консервы", "специи", "приправы", "хлеб"],
+        attributes_schema={
+            "type": {"label": "Вид продукта", "type": "string"},
+            "pack_weight": {"label": "Вес упаковки", "type": "string"},
+            "volume_ml": {"label": "Объем", "type": "string"},
+        },
+    ),
+    Category(
+        id="fruits_veggies",
+        parent_id="food",
+        name="Фрукты и овощи",
+        icon="🥬",
+        search_priority=61,
+        aliases=["фрукты", "овощи", "зелень", "ягоды", "грибы", "фрукты и овощи"],
+        attributes_schema={
+            "type": {"label": "Вид продукта", "type": "string"},
+            "pack_weight": {"label": "Вес упаковки", "type": "string"},
+        },
+    ),
+    Category(
+        id="sausages_deli",
+        parent_id="food",
+        name="Колбасы и деликатесы",
+        icon="🌭",
+        search_priority=61,
+        aliases=["колбаса", "колбасы", "сосиски", "сардельки", "деликатесы", "ветчина", "полуфабрикаты", "пельмени", "яйца"],
+        attributes_schema={
+            "type": {"label": "Вид продукции", "type": "string"},
+            "pack_weight": {"label": "Вес упаковки", "type": "string"},
         },
     ),
 
@@ -921,6 +1025,18 @@ MASTER_TAXONOMY: List[Category] = [
             "volume_ml": {"label": "Объем", "type": "string"},
         },
     ),
+    Category(
+        id="auto_accessories",
+        parent_id="auto",
+        name="Автоаксессуары и запчасти",
+        icon="🔧",
+        search_priority=61,
+        aliases=["автоаксессуары", "автозапчасти", "коврики автомобильные", "чехлы на сиденья", "щетки стеклоочистителя", "автолампы", "аккумуляторы автомобильные", "компрессоры автомобильные", "домкраты"],
+        attributes_schema={
+            "type": {"label": "Тип автотовара", "type": "string"},
+            "color": {"label": "Цвет", "type": "string"},
+        },
+    ),
 
     # 7. Красота и здоровье (L1)
     Category(
@@ -1006,6 +1122,31 @@ MASTER_TAXONOMY: List[Category] = [
             "dosage": {"label": "Дозировка", "type": "string"},
             "pieces_count": {"label": "Количество в упаковке", "type": "string"},
             "volume_ml": {"label": "Объем", "type": "string"},
+        },
+    ),
+    Category(
+        id="body_hygiene",
+        parent_id="beauty",
+        name="Гигиена и уход за телом",
+        icon="🧼",
+        search_priority=56,
+        aliases=["гигиена", "уход за телом", "гель для душа", "мыло", "дезодоранты", "зубная паста", "зубные щетки", "бритвы", "уход за полостью рта", "интимная гигиена"],
+        attributes_schema={
+            "type": {"label": "Вид средства", "type": "string"},
+            "volume_ml": {"label": "Объем", "type": "string"},
+            "pieces_count": {"label": "Количество в упаковке", "type": "string"},
+        },
+    ),
+    Category(
+        id="medical_devices",
+        parent_id="beauty",
+        name="Медтехника и здоровье",
+        icon="🩺",
+        search_priority=55,
+        aliases=["медтехника", "тонометры", "термометры", "ингаляторы", "небулайзеры", "глюкометры", "массажеры", "ортопедия"],
+        attributes_schema={
+            "type": {"label": "Тип прибора", "type": "string"},
+            "power_supply": {"label": "Питание", "type": "string"},
         },
     ),
 
@@ -1291,6 +1432,18 @@ MASTER_TAXONOMY: List[Category] = [
             "pack_weight": {"label": "Вес упаковки", "type": "string"},
         },
     ),
+    Category(
+        id="pet_accessories",
+        parent_id="pets",
+        name="Уход и товары для питомцев",
+        icon="🦴",
+        search_priority=52,
+        aliases=["товары для грызунов", "товары для птиц", "аквариумистика", "ветеринарные препараты", "переноски", "лежанки", "миски для животных", "груминг"],
+        attributes_schema={
+            "type": {"label": "Тип товара", "type": "string"},
+            "pet_type": {"label": "Вид питомца", "type": "string"},
+        },
+    ),
 
     # 11. Книги, музыка и хобби (L1)
     Category(
@@ -1376,6 +1529,7 @@ class TaxonomyMapper:
 
     def __init__(self, categories: Optional[Iterable[Category]] = None):
         self._categories: Dict[str, Category] = {}
+        self._canonical_name_map: Dict[str, str] = {}
         self._alias_map: Dict[str, str] = {}
         self._children_map: Dict[str, List[str]] = {}
 
@@ -1388,9 +1542,10 @@ class TaxonomyMapper:
         if cat.parent_id:
             self._children_map.setdefault(cat.parent_id, []).append(cat.id)
 
-        # Каноническое имя как алиас
+        # Каноническое имя имеет безусловный приоритет над чужими алиасами
         clean_name = self._normalize_token(cat.name)
         if clean_name:
+            self._canonical_name_map[clean_name] = cat.id
             self._alias_map[clean_name] = cat.id
 
         # id как алиас
@@ -1451,7 +1606,11 @@ class TaxonomyMapper:
         if not token:
             return None
 
-        # 1. Прямое совпадение
+        # 1. Точное совпадение с каноническим именем категории (не перехватывается чужими алиасами)
+        if token in self._canonical_name_map:
+            return self._categories.get(self._canonical_name_map[token])
+
+        # 2. Прямое совпадение по алиасу
         if token in self._alias_map:
             return self._categories.get(self._alias_map[token])
 

@@ -108,14 +108,18 @@ class CategoryRepository:
         return [Category.from_row(dict(zip(cols, r))) for r in cur.fetchall()]
 
     def seed_defaults_if_empty(self) -> int:
-        """Засевает мастер-таксономию, если таблица categories пуста."""
-        count = self.conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
-        if count > 0:
-            return 0
+        """Засевает мастер-таксономию и добавляет отсутствующие системные подкатегории."""
+        existing = {
+            row[0] for row in self.conn.execute("SELECT id FROM categories").fetchall()
+        }
         inserted = 0
         for cat in MASTER_TAXONOMY:
+            if cat.id in existing:
+                continue
             self.save(cat)
             inserted += 1
+        if inserted:
+            self.conn.commit()
         return inserted
 
     def sync_master_taxonomy(self) -> int:
