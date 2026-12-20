@@ -740,11 +740,11 @@ MASTER_TAXONOMY: List[Category] = [
     ),
     Category(
         id="jewelry",
-        parent_id="clothing",
-        name="Ювелирные изделия и бижутерия",
+        parent_id=None,
+        name="Украшения и бижутерия",
         icon="💍",
-        search_priority=66,
-        aliases=["ювелирные изделия", "ювелирные украшения", "бижутерия", "серьги", "кольца ювелирные", "подвески", "цепочки", "браслеты", "kari jewelry"],
+        search_priority=56,
+        aliases=["ювелирные изделия", "ювелирные изделия и бижутерия", "ювелирные украшения", "бижутерия", "серьги", "кольца ювелирные", "подвески", "цепочки", "браслеты", "kari jewelry"],
         attributes_schema={
             "type": {"label": "Вид украшения", "type": "string"},
             "material": {"label": "Металл / Материал", "type": "string"},
