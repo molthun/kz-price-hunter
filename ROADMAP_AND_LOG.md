@@ -1,5 +1,10 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.82.0: Второй слой безопасной склейки для смартфонов, планшетов и консолей
+
+- `domain/mpn_matcher.py`: добавлены `extract_strict_device_key()` и `find_device_model_merge_groups()` (строгое разделение модификаций `S26`/`S26+`, `Pro`/`Pro Max`, `eSIM`, `PS5 Slim`/`Pro`/`Digital`, защита от аксессуаров/бандлов и разброса цен > 1.8×).
+- `tests/domain/test_mpn_matcher.py`: тесты строгого разделения модификаций и фильтрации аксессуаров.
+
 ## 20.12.2026 — 6.81.0: Безопасная склейка товаров по парт-номеру (MPN) и уточнение промпта ИИ для листовых подкатегорий
 
 - `domain/mpn_matcher.py`, `web/server.py`: добавлен строгий экстрактор заводских парт-номеров (`extract_mpns`), защита от бандлов/аксессуаров/разных брендов/разброса цен > 2x и фоновый воркер `mpn_merge_background_worker`, использующий `_merge_v2_canonical_products_conn` (с `offer_product_pins` и `identity_aliases`).

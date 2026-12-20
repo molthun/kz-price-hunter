@@ -6,7 +6,13 @@ import sqlite3
 import unittest
 
 from domain.adapter import sync_legacy_product_to_v2
-from domain.mpn_matcher import extract_mpns, find_mpn_merge_groups, is_bundle_or_accessory_title, run_mpn_merge_pass
+from domain.mpn_matcher import (
+    extract_mpns,
+    extract_strict_device_key,
+    find_mpn_merge_groups,
+    is_bundle_or_accessory_title,
+    run_mpn_merge_pass,
+)
 from repositories.schema_v2 import init_schema_v2
 
 
@@ -92,6 +98,31 @@ class TestMpnMatcher(unittest.TestCase):
             (primary_pid,),
         ).fetchone()[0]
         self.assertEqual(cnt, 2)
+
+    def test_strict_device_key_separates_variants_and_rejects_accessories(self):
+        # S26+ не должен смешиваться с S26
+        k_s26 = extract_strict_device_key("Смартфон Samsung Galaxy S26 12/512GB Black", "Смартфоны")
+        k_s26p = extract_strict_device_key("Смартфон Samsung Galaxy S26+ 12/512GB Black", "Смартфоны")
+        self.assertEqual(k_s26, "samsung:galaxy_s26:512gb")
+        self.assertEqual(k_s26p, "samsung:galaxy_s26plus:512gb")
+        self.assertNotEqual(k_s26, k_s26p)
+
+        # Redmi Note 17 Pro Max не должен смешиваться с Pro
+        k_pro = extract_strict_device_key("Смартфон Redmi Note 17 Pro 8/256Gb Blue", "Смартфоны")
+        k_pm = extract_strict_device_key("Смартфон Xiaomi Redmi Note 17 Pro Max 8/256Gb", "Смартфоны")
+        self.assertEqual(k_pro, "xiaomi:redmi_note_17_pro:256gb")
+        self.assertEqual(k_pm, "xiaomi:redmi_note_17_promax:256gb")
+        self.assertNotEqual(k_pro, k_pm)
+
+        # Galaxy A37 5G и Galaxy A37 с одинаковой памятью склеиваются
+        self.assertEqual(
+            extract_strict_device_key("Смартфон Samsung Galaxy A37 5G 8/256GB Gray", "Смартфоны"),
+            extract_strict_device_key("Смартфон Samsung Galaxy A37 256Gb White", "Смартфоны"),
+        )
+
+        # Аксессуар не получает ключ устройства
+        self.assertIsNone(extract_strict_device_key("Чехол для Apple iPhone 17 Pro Max 512GB", "Аксессуары"))
+        self.assertIsNone(extract_strict_device_key("Геймпад для PlayStation 5 Slim", "Аксессуары"))
 
 
 if __name__ == "__main__":

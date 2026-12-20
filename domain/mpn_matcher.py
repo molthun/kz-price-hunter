@@ -45,6 +45,83 @@ _BUNDLE_RE = re.compile(
 # Предпочитаемые источники для выбора основного названия карточки при склейке
 _PREFERRED_SELLERS = {"shopkz", "technodom", "sulpak", "kaspi", "halyk", "alstyle", "pulser"}
 
+# Исключения для второго слоя склейки (смартфоны / планшеты / консоли): только новые устройства, без аксессуаров
+_DEVICE_EXCLUDE_RE = re.compile(
+    r"(?i)(?:^|[^a-zа-яё0-9])("
+    r"чехол|стекл[оа]|пленк|плёнк|кабел|заряд|блок\s+питания|адаптер|наушник|ремешок|браслет|"
+    r"держател|подставк|бампер|накладк|аккумулятор|батаре|дисплей|матриц|экран\s+для|шлейф|"
+    r"корпус\s+для|геймпад|джойстик|контроллер|игра\s+для|диск\s+для|подписк|карта\s+оплат|"
+    r"стилус|клавиатур|мышь|док-?станц|переходник|хаб|разветвител|сумк|рюкзак|коробк|набор|"
+    r"б/у|витрин|уценк|refurbished|used"
+    r")(?=$|[^a-zа-яё0-9])"
+)
+_STORAGE_RE = re.compile(r"\b(64|128|256|512|1024)\s*(?:gb|гб)\b|\b([12])\s*(?:tb|тб)\b", re.I)
+_IPHONE_RE = re.compile(
+    r"\b(?:iphone|айфон)\s*(1[1-8]|se(?:\s*[23])?)(?:\s*(pro\s*max|pro|plus|mini|air))?(?=$|[^a-zа-яё0-9])",
+    re.I,
+)
+_GALAXY_RE = re.compile(
+    r"\bgalaxy\s+(s2[0-6]|a[0-5]\d|z\s*fold\s*[3-7]|z\s*flip\s*[3-7]|tab\s*s[89]\d?|tab\s*a[89])"
+    r"(?:\s*(ultra|plus|\+|fe|lite))?(?=$|[^a-zа-яё0-9+])",
+    re.I,
+)
+_XIAOMI_RE = re.compile(
+    r"\b(redmi\s+note\s+\d{2}|redmi\s+\d{1,2}[a-z]?|poco\s+[xfmc]\d{1,2}|xiaomi\s+1[2-5]t?)"
+    r"(?:\s*(pro\s*max|pro\s*\+|pro\s*plus|pro|ultra|max|lite))?(?=$|[^a-zа-яё0-9+])",
+    re.I,
+)
+_PS5_RE = re.compile(r"\b(?:playstation\s*5|ps\s*5)(?:\s*(pro|slim))?(?=$|[^a-zа-яё0-9])", re.I)
+
+
+def extract_strict_device_key(title: str, category: str = "") -> Optional[str]:
+    """Строгий ключ `(бренд + точная модель + объём памяти)` для популярных смартфонов, планшетов и PS5."""
+    t = (title or "").strip()
+    if not t or _DEVICE_EXCLUDE_RE.search(t) or is_bundle_or_accessory_title(t):
+        return None
+    low = t.lower()
+    cat_low = (category or "").lower()
+
+    caps: List[int] = []
+    for m in _STORAGE_RE.finditer(low):
+        if m.group(1):
+            caps.append(int(m.group(1)))
+        elif m.group(2):
+            caps.append(int(m.group(2)) * 1024)
+    storage = max(caps) if caps else None
+
+    if "iphone" in low or "айфон" in low:
+        m = _IPHONE_RE.search(low)
+        if m and storage and storage >= 64:
+            gen = re.sub(r"\s+", "", m.group(1))
+            var = re.sub(r"\s+", "", m.group(2) or "")
+            esim = ":esim" if ("esim" in low or "e-sim" in low) else ""
+            return f"apple:iphone{gen}{var}:{storage}gb{esim}"
+
+    if "galaxy" in low and any(w in cat_low or w in low for w in ("смартфон", "телефон", "планшет", "smartphone", "tablet")):
+        m = _GALAXY_RE.search(low)
+        if m and storage and storage >= 64:
+            mod = re.sub(r"\s+", "", m.group(1))
+            var = re.sub(r"\s+", "", (m.group(2) or "").replace("+", "plus"))
+            return f"samsung:galaxy_{mod}{var}:{storage}gb"
+
+    if any(w in low for w in ("redmi", "poco", "xiaomi")) and any(w in cat_low or w in low for w in ("смартфон", "телефон")):
+        m = _XIAOMI_RE.search(low)
+        if m and storage and storage >= 64:
+            mod = re.sub(r"\s+", "_", m.group(1).strip())
+            var = re.sub(r"\s+", "", (m.group(2) or "").replace("+", "plus"))
+            return f"xiaomi:{mod}_{var}:{storage}gb"
+
+    if ("playstation 5" in low or "ps5" in low or "ps 5" in low) and any(
+        w in cat_low or w in low for w in ("приставк", "консол", "console", "playstation 5", "ps5")
+    ):
+        m = _PS5_RE.search(low)
+        if m:
+            var = (m.group(1) or "std").strip()
+            dig = "digital" if ("digital" in low or "без дисковода" in low) else "disc"
+            return f"sony:ps5_{var}_{dig}"
+
+    return None
+
 
 def extract_mpns(title: str) -> List[str]:
     """Извлекает нормализованные парт-номера производителя (MPN) из названия товара."""
@@ -197,6 +274,90 @@ def find_mpn_merge_groups(
     return groups
 
 
+def find_device_model_merge_groups(
+    conn: sqlite3.Connection,
+    max_price_ratio: float = 1.8,
+    max_group_size: int = 20,
+    min_device_price: float = 25000.0,
+) -> List[Dict[str, Any]]:
+    """Второй безопасный слой: склейка популярных смартфонов/планшетов/консолей по точному ключу модели и памяти."""
+    rows = conn.execute(
+        """
+        SELECT cp.id,
+               cp.canonical_key,
+               cp.title,
+               cp.category,
+               COALESCE(cp.item_kind, 'device') AS item_kind,
+               COUNT(DISTINCT o.id) AS offers_cnt,
+               GROUP_CONCAT(DISTINCT s.slug) AS sellers,
+               MIN(o.price) AS min_price
+        FROM canonical_products cp
+        JOIN offers o ON o.product_id = cp.id AND o.is_active = 1
+        JOIN sellers s ON o.seller_id = s.id AND s.is_active = 1
+        WHERE cp.canonical_key IS NOT NULL AND cp.canonical_key != ''
+        GROUP BY cp.id
+        """
+    ).fetchall()
+
+    by_key: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        pid, ckey, title, category, item_kind, offers_cnt, sellers_csv, min_price = (
+            r[0], r[1], r[2] or "", r[3] or "", r[4] or "device",
+            int(r[5] or 0), r[6] or "", float(r[7] or 0.0),
+        )
+        if item_kind != "device" or min_price < min_device_price:
+            continue
+        dkey = extract_strict_device_key(title, category)
+        if not dkey:
+            continue
+        sellers = {s.strip().lower() for s in sellers_csv.split(",") if s.strip()}
+        by_key[dkey].append({
+            "product_id": pid,
+            "canonical_key": ckey,
+            "title": title,
+            "offers_cnt": offers_cnt,
+            "sellers": sellers,
+            "min_price": min_price,
+        })
+
+    groups: List[Dict[str, Any]] = []
+    for dkey, entries in sorted(by_key.items()):
+        if len(entries) < 2:
+            continue
+        # Наибольший ценовой кластер (max <= min * max_price_ratio)
+        sorted_by_price = sorted(entries, key=lambda e: e["min_price"])
+        best_cluster: List[Dict[str, Any]] = []
+        for i in range(len(sorted_by_price)):
+            lo = sorted_by_price[i]["min_price"]
+            hi = lo * max_price_ratio
+            cluster = [e for e in sorted_by_price[i:] if e["min_price"] <= hi]
+            if len(cluster) > len(best_cluster):
+                best_cluster = cluster
+        if len(best_cluster) < 2 or len(best_cluster) > max_group_size:
+            continue
+        all_sellers = {s for e in best_cluster for s in e["sellers"]}
+        if len(all_sellers) < 2:
+            continue
+
+        def _primary_rank(e: Dict[str, Any]) -> Tuple[int, int, int, str]:
+            pref = 0 if (e["sellers"] & _PREFERRED_SELLERS) else 1
+            return (-e["offers_cnt"], pref, len(e["title"]), e["product_id"])
+
+        ordered = sorted(best_cluster, key=_primary_rank)
+        primary = ordered[0]
+        sources = ordered[1:]
+        groups.append({
+            "mpn": dkey,
+            "primary_key": primary["canonical_key"],
+            "primary_product_id": primary["product_id"],
+            "source_keys": [s["canonical_key"] for s in sources],
+            "sellers_count": len(all_sellers),
+            "products_count": len(ordered),
+        })
+
+    return groups
+
+
 def run_mpn_merge_pass(
     conn: sqlite3.Connection,
     *,
@@ -204,10 +365,18 @@ def run_mpn_merge_pass(
     max_groups: int = 500,
     batch_size: int = 50,
 ) -> Dict[str, Any]:
-    """Выполняет проход безопасной склейки товаров по MPN батчами."""
+    """Выполняет проход безопасной склейки товаров по MPN и строгому ключу устройств батчами."""
     from database import _merge_v2_canonical_products_conn
 
     groups = find_mpn_merge_groups(conn)
+    claimed_keys = {g["primary_key"] for g in groups}
+    for g in groups:
+        claimed_keys.update(g["source_keys"])
+    for dg in find_device_model_merge_groups(conn):
+        all_keys = {dg["primary_key"], *dg["source_keys"]}
+        if not (all_keys & claimed_keys):
+            groups.append(dg)
+            claimed_keys.update(all_keys)
     to_process = groups[:max_groups] if max_groups > 0 else groups
     stats = {
         "groups_found": len(groups),
