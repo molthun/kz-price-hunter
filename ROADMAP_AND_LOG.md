@@ -1,5 +1,9 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.89.1: Ввод точного роста числом с автоподбором ближайших ростовок ГОСТ
+
+- `web/templates/search_first.html`: `#profileOwnHeight` переведён на числовой ввод (`120–220 см`) с функцией `expandHeightToGostSizes()` (например, `173` → `['рост 170', 'рост 176']`).
+
 ## 20.12.2026 — 6.89.0: Семейные профили размеров (0..15 детей и взрослых) в `/profile`
 
 - `config.py`: добавлены поля `preferred_height` и `family_sizes` (валидация до 15 профилей `child`/`adult`) в `DEFAULT_USER_SETTINGS` и `validate_user_settings`.

@@ -7387,14 +7387,8 @@
             </label>
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
               Мой рост (см)
-              <select id="profileOwnHeight" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой рост">
-                <option value="">Не указан</option>
-                <option value="рост 152">152 см</option><option value="рост 158">158 см</option>
-                <option value="рост 164">164 см</option><option value="рост 170">170 см</option>
-                <option value="рост 176">176 см</option><option value="рост 182">182 см</option>
-                <option value="рост 188">188 см</option><option value="рост 194">194 см</option>
-                <option value="рост 200">200 см</option>
-              </select>
+              <input id="profileOwnHeight" type="number" min="120" max="220" step="1" placeholder="Например: 173"
+                class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой рост в см" />
             </label>
           </div>
           <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color);">
@@ -8514,6 +8508,22 @@
       onUserSizesChanged();
     }
 
+    function expandHeightToGostSizes(rawHeight) {
+      const str = String(rawHeight || '').trim().toLowerCase();
+      if (!str) return [];
+      const m = str.match(/(\d{2,3})/);
+      if (!m) return [str];
+      const cm = parseInt(m[1], 10);
+      if (!Number.isFinite(cm) || cm < 50 || cm > 220) return [];
+      const gost = [56,62,68,74,80,86,92,98,104,110,116,122,128,134,140,146,152,158,164,170,176,182,188,194,200];
+      const out = [];
+      let minDist = 999;
+      gost.forEach(g => { const d = Math.abs(g - cm); if (d < minDist) minDist = d; });
+      // Берём ближайшую ГОСТ-ростовку (а если ровно посередине, как 173 между 170 и 176 — обе!)
+      gost.forEach(g => { if (Math.abs(g - cm) <= minDist + 1) out.push('рост ' + g); });
+      return out;
+    }
+
     function syncProfileSizesUI() {
       const sz = getUserSizes();
       const shoeEl = document.getElementById('profileShoeSize');
@@ -8521,7 +8531,10 @@
       const ownHEl = document.getElementById('profileOwnHeight');
       if (shoeEl) shoeEl.value = sz.shoe || '';
       if (clothEl) clothEl.value = sz.clothing || '';
-      if (ownHEl) ownHEl.value = sz.ownHeight || '';
+      if (ownHEl) {
+        const m = String(sz.ownHeight || '').match(/(\d{2,3})/);
+        ownHEl.value = m ? m[1] : '';
+      }
       renderFamilySizesList();
     }
 
@@ -8574,11 +8587,11 @@
 
     function getSavedSizesList() {
       const s = getUserSizes();
-      const all = [s.shoe, s.clothing, s.ownHeight, s.kidsHeight];
+      const all = [s.shoe, s.clothing, ...expandHeightToGostSizes(s.ownHeight), s.kidsHeight];
       (s.family || []).forEach(m => {
         if (m.shoe) all.push(m.shoe);
         if (m.clothing) all.push(m.clothing);
-        if (m.height) all.push(m.height);
+        if (m.height) all.push(...expandHeightToGostSizes(m.height));
       });
       return [...new Set(all.filter(Boolean))];
     }
@@ -8592,7 +8605,8 @@
         return [...new Set([s.shoe, ...fam.map(m => m.shoe)].filter(Boolean))];
       }
       if (kind === 'apparel') {
-        return [...new Set([s.clothing, s.ownHeight, s.kidsHeight, ...fam.map(m => m.clothing), ...fam.map(m => m.height)].filter(Boolean))];
+        const famHeights = fam.flatMap(m => expandHeightToGostSizes(m.height));
+        return [...new Set([s.clothing, ...expandHeightToGostSizes(s.ownHeight), s.kidsHeight, ...fam.map(m => m.clothing), ...famHeights].filter(Boolean))];
       }
       return getSavedSizesList();
     }
