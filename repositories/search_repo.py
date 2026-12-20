@@ -699,6 +699,35 @@ class SearchRepository(BaseRepository):
                 pass
 
         where_clauses, like_params = self._like_clauses(search_text)
+        joined_offer_conds = " AND ".join(offer_conditions)
+        has_selective_offer = any(
+            tok in joined_offer_conds
+            for tok in (
+                "o.condition",
+                "o.seller_id",
+                "o.has_gift",
+                "o.installment_available",
+                "o.price >=",
+                "o.price <=",
+                "offer_sizes",
+            )
+        )
+        if has_selective_offer and not search_text:
+            offer_driven_sql = f"""
+            SELECT DISTINCT p.id
+            FROM offers o
+            JOIN sellers s ON o.seller_id = s.id
+            JOIN channels c ON o.channel_id = c.id
+            JOIN canonical_products p ON p.id = o.product_id
+            WHERE {joined_offer_conds}
+              AND {" AND ".join(where_clauses)}
+              {cat_sql}
+              {brand_sql}
+              {model_sql}
+              {kind_sql}
+            """
+            return offer_driven_sql, list(offer_params) + like_params + cat_params + brand_params + model_params + kind_params
+
         like_sql = f"""
         SELECT p.id FROM canonical_products p
         WHERE {" AND ".join(where_clauses)}
@@ -977,8 +1006,10 @@ class SearchRepository(BaseRepository):
         )
         ids_sql, ids_params = self._matching_product_ids(search_text, conditions, params, brand, category, model, kind)
         row = self.fetchone(
-            f"""SELECT COUNT(DISTINCT COALESCE(p.family_id, p.id)) as cnt FROM canonical_products p
-                WHERE p.id IN ({ids_sql})""",
+            f"""WITH matched AS MATERIALIZED ({ids_sql})
+                SELECT COUNT(DISTINCT COALESCE(p.family_id, p.id)) as cnt
+                FROM matched m
+                CROSS JOIN canonical_products p ON p.id = m.id""",
             ids_params,
         )
         return {
@@ -1032,9 +1063,11 @@ class SearchRepository(BaseRepository):
             )
             return self.fetchall(
                 f"""
+                WITH matched AS MATERIALIZED ({ids_sql})
                 SELECT p.{column} as value, COUNT(DISTINCT COALESCE(p.family_id, p.id)) as count
-                FROM canonical_products p
-                WHERE p.id IN ({ids_sql}) AND COALESCE(p.{column}, '') != ''
+                FROM matched m
+                CROSS JOIN canonical_products p ON p.id = m.id
+                WHERE COALESCE(p.{column}, '') != ''
                 GROUP BY p.{column}
                 ORDER BY count DESC, value ASC
                 LIMIT {limit}
@@ -1049,19 +1082,20 @@ class SearchRepository(BaseRepository):
             )
             return self.fetchall(
                 f"""
+                WITH matched AS MATERIALIZED ({ids_sql})
                 SELECT {select}, COUNT(DISTINCT COALESCE(fp.family_id, o.product_id)) as count
-                FROM offers o
+                FROM matched m
+                CROSS JOIN canonical_products fp ON fp.id = m.id
+                CROSS JOIN offers o ON o.product_id = fp.id
                 JOIN sellers s ON o.seller_id = s.id
                 JOIN channels c ON o.channel_id = c.id
-                JOIN canonical_products fp ON fp.id = o.product_id
                 WHERE {" AND ".join(facet_conditions)}
-                  AND o.product_id IN ({ids_sql})
                   {extra}
                 GROUP BY {group}
                 ORDER BY count DESC, {group} ASC
                 LIMIT {limit}
                 """,
-                facet_params + ids_params,
+                ids_params + facet_params,
             )
 
         facet_cat_for_group = None
@@ -1222,6 +1256,10 @@ class SearchRepository(BaseRepository):
         chosen = dict(getattr(self, 'attribute_filters', {}))
 
         full_schema = dict(schema) if isinstance(schema, dict) else {}
+        batched_attr_rows: Dict[str, List[Dict[str, Any]]] = {}
+        batched_all_keys_loaded = False
+        base_sql = None
+        base_values = None
         if not full_schema or len(full_schema) < 3:
             try:
                 base_sql, base_values = self._matching_product_ids(
@@ -1229,15 +1267,23 @@ class SearchRepository(BaseRepository):
                     arguments.get('brand') or parsed.detected_brand, arguments.get('category'),
                     arguments.get('model'), arguments.get('kind')
                 )
-                top_keys = self.fetchall(f'''
-                    SELECT pa.key, COUNT(DISTINCT pa.product_id) AS p_count
-                    FROM product_search_attributes pa
-                    JOIN canonical_products p ON p.id = pa.product_id
-                    WHERE pa.source_title = p.title AND pa.product_id IN ({base_sql})
-                    GROUP BY pa.key
-                    ORDER BY p_count DESC
-                    LIMIT 10
+                all_attr_rows = self.fetchall(f'''
+                    WITH matched AS MATERIALIZED ({base_sql})
+                    SELECT pa.key, pa.value, COUNT(DISTINCT COALESCE(p.family_id, p.id)) AS count
+                    FROM matched m
+                    CROSS JOIN canonical_products p ON p.id = m.id
+                    CROSS JOIN product_search_attributes pa ON pa.product_id = p.id
+                    WHERE pa.source_title = p.title
+                    GROUP BY pa.key, pa.value
                 ''', base_values)
+                key_totals: Dict[str, int] = {}
+                for r in all_attr_rows:
+                    k = r['key']
+                    cnt = int(r['count'])
+                    key_totals[k] = key_totals.get(k, 0) + cnt
+                    batched_attr_rows.setdefault(k, []).append({'value': r['value'], 'count': cnt})
+                batched_all_keys_loaded = True
+                top_keys = sorted(key_totals.items(), key=lambda item: -item[1])[:10]
                 cat_id_for_suppression = None
                 if arguments.get('category'):
                     try:
@@ -1258,9 +1304,8 @@ class SearchRepository(BaseRepository):
                     if cat_id_for_suppression in ('electronics', 'pc_components', 'psu', 'pc_cases', 'cooling', 'gpus', 'cpus', 'motherboards'):
                         incompatible_keys.update({'cleaning_type', 'dust_collector_type', 'refrigeration_defrost', 'defrost_system', 'load_capacity', 'spin_speed'})
 
-                for r in top_keys:
-                    k = r['key']
-                    if k in ATTRIBUTE_LABELS and k not in full_schema and r['p_count'] >= 1 and k not in incompatible_keys:
+                for k, p_cnt in top_keys:
+                    if k in ATTRIBUTE_LABELS and k not in full_schema and p_cnt >= 1 and k not in incompatible_keys:
                         full_schema[k] = {'label': ATTRIBUTE_LABELS.get(k, k)}
             except Exception:
                 pass
@@ -1391,15 +1436,17 @@ class SearchRepository(BaseRepository):
                 )
                 # Размер считается только у предложений, которые сами проходят город, продавца и цену
                 sz_rows = self.fetchall(
-                    f'''SELECT os.size AS value, COUNT(DISTINCT COALESCE(p.family_id, p.id)) AS count
-                        FROM offer_sizes os
-                        JOIN offers o ON o.id = os.offer_id
+                    f'''WITH matched AS MATERIALIZED ({sz_sql})
+                        SELECT os.size AS value, COUNT(DISTINCT COALESCE(p.family_id, p.id)) AS count
+                        FROM matched m
+                        CROSS JOIN canonical_products p ON p.id = m.id
+                        CROSS JOIN offers o ON o.product_id = p.id
                         JOIN sellers s ON o.seller_id = s.id
                         JOIN channels c ON o.channel_id = c.id
-                        JOIN canonical_products p ON p.id = o.product_id
-                        WHERE {" AND ".join(sz_conditions)} AND p.id IN ({sz_sql})
+                        JOIN offer_sizes os ON os.offer_id = o.id
+                        WHERE {" AND ".join(sz_conditions)}
                         GROUP BY os.size LIMIT 80''',
-                    list(sz_params) + list(sz_values),
+                    list(sz_values) + list(sz_params),
                 )
                 if sz_rows or 'size' in chosen:
                     sz_values_list = sorted(
@@ -1410,14 +1457,16 @@ class SearchRepository(BaseRepository):
                     if sz_rows:
                         cat_confirmed_kind = classify_confirmed_size_kind(cat_key, '') if cat_key else None
                         cur = self.conn.execute(
-                            f'''SELECT DISTINCT p.category, p.title
-                                FROM offer_sizes os
-                                JOIN offers o ON o.id = os.offer_id
+                            f'''WITH matched AS MATERIALIZED ({sz_sql})
+                                SELECT DISTINCT p.category, p.title
+                                FROM matched m
+                                CROSS JOIN canonical_products p ON p.id = m.id
+                                CROSS JOIN offers o ON o.product_id = p.id
                                 JOIN sellers s ON o.seller_id = s.id
                                 JOIN channels c ON o.channel_id = c.id
-                                JOIN canonical_products p ON p.id = o.product_id
-                                WHERE {" AND ".join(sz_conditions)} AND p.id IN ({sz_sql})''',
-                            list(sz_params) + list(sz_values),
+                                JOIN offer_sizes os ON os.offer_id = o.id
+                                WHERE {" AND ".join(sz_conditions)}''',
+                            list(sz_values) + list(sz_params),
                         )
                         try:
                             seen_kind = None
@@ -1440,17 +1489,49 @@ class SearchRepository(BaseRepository):
             except Exception:
                 pass
 
-            for key, field in list(full_schema.items())[:12]:
-                if key == 'size':
-                    continue
-                self.attribute_filters = {k:v for k,v in chosen.items() if k != key}
-                sql, values = self._matching_product_ids(parsed.clean_query, conditions, params,
-                    arguments.get('brand') or parsed.detected_brand, arguments.get('category'),
-                    arguments.get('model'), arguments.get('kind'))
-                rows = self.fetchall(f'''SELECT pa.value, COUNT(DISTINCT COALESCE(p.family_id,p.id)) AS count
-                    FROM product_search_attributes pa JOIN canonical_products p ON p.id=pa.product_id
-                    WHERE pa.key=? AND pa.source_title=p.title AND p.id IN ({sql}) GROUP BY pa.value ORDER BY count DESC,value LIMIT 80''',
-                    [key] + values)
+            schema_items = [(k, f) for k, f in list(full_schema.items())[:12] if k != 'size']
+            unchosen_keys = [k for k, _ in schema_items if k not in chosen]
+            if unchosen_keys and not batched_all_keys_loaded:
+                self.attribute_filters = dict(chosen)
+                if base_sql is None:
+                    base_sql, base_values = self._matching_product_ids(
+                        parsed.clean_query, conditions, params,
+                        arguments.get('brand') or parsed.detected_brand, arguments.get('category'),
+                        arguments.get('model'), arguments.get('kind')
+                    )
+                ph = ",".join("?" for _ in unchosen_keys)
+                batch_rows = self.fetchall(f'''
+                    WITH matched AS MATERIALIZED ({base_sql})
+                    SELECT pa.key, pa.value, COUNT(DISTINCT COALESCE(p.family_id, p.id)) AS count
+                    FROM matched m
+                    CROSS JOIN canonical_products p ON p.id = m.id
+                    CROSS JOIN product_search_attributes pa ON pa.product_id = p.id
+                    WHERE pa.key IN ({ph}) AND pa.source_title = p.title
+                    GROUP BY pa.key, pa.value
+                ''', list(base_values) + unchosen_keys)
+                for r in batch_rows:
+                    batched_attr_rows.setdefault(r['key'], []).append({'value': r['value'], 'count': int(r['count'])})
+
+            for key, field in schema_items:
+                if key not in chosen:
+                    rows = sorted(
+                        batched_attr_rows.get(key, []),
+                        key=lambda r: (-int(r['count']), str(r['value'])),
+                    )[:80]
+                else:
+                    self.attribute_filters = {k:v for k,v in chosen.items() if k != key}
+                    sql, values = self._matching_product_ids(parsed.clean_query, conditions, params,
+                        arguments.get('brand') or parsed.detected_brand, arguments.get('category'),
+                        arguments.get('model'), arguments.get('kind'))
+                    rows = self.fetchall(f'''
+                        WITH matched AS MATERIALIZED ({sql})
+                        SELECT pa.value, COUNT(DISTINCT COALESCE(p.family_id,p.id)) AS count
+                        FROM matched m
+                        CROSS JOIN canonical_products p ON p.id = m.id
+                        CROSS JOIN product_search_attributes pa ON pa.product_id = p.id
+                        WHERE pa.key=? AND pa.source_title=p.title
+                        GROUP BY pa.value ORDER BY count DESC, value LIMIT 80
+                    ''', list(values) + [key])
                 if rows or key in chosen:
                     from domain.attribute_indexing import normalize_attribute_value
                     # Схлопываем одинаковые варианты (16 GB / 16 Гб / 16GB) в единое каноническое значение

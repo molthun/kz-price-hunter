@@ -1595,7 +1595,7 @@ def search_sync(arguments, understanding, selected_attributes, preview=False):
         if inferred_category:
             search_args['query'], verified = apply_semantics(repo, effective_original, search_args['query'],
                                                              search_args.get('category'), inferred_attrs)
-        res = SearchCore(repo).search(**search_args)
+        res = SearchCore(repo).search(**search_args, include_attribute_facets=False)
         verified_ids = set(verified)
         if any(item.product.id in verified_ids and item.has_purchasable_offers for item in res.items):
             res.outcome = SearchOutcome.FOUND
@@ -1612,7 +1612,7 @@ def search_sync(arguments, understanding, selected_attributes, preview=False):
             fallback_args = dict(search_args)
             fallback_args['query'] = ''
             fallback_args['category'] = inferred_category
-            fallback_res = SearchCore(repo).search(**fallback_args)
+            fallback_res = SearchCore(repo).search(**fallback_args, include_attribute_facets=False)
             if fallback_res.total_products > 0:
                 res = fallback_res
                 fallback_applied = True

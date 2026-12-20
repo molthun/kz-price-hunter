@@ -395,6 +395,7 @@ class SearchCore:
         model: Optional[str] = None,
         kind: Optional[str] = None,
         attributes: Optional[Dict[str, str]] = None,
+        include_attribute_facets: bool = True,
     ) -> SearchResponse2:
         """
         Executes a 2.0 multi-merchant search query with error handling, stable pagination, and global facets.
@@ -895,7 +896,7 @@ class SearchCore:
 
             # 8. Dynamic attribute facets
             attribute_facets = []
-            if hasattr(self.search_repo, "attribute_facets"):
+            if include_attribute_facets and hasattr(self.search_repo, "attribute_facets"):
                 try:
                     schema = {}
                     if category and hasattr(self.search_repo, "conn"):
