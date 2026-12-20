@@ -76,6 +76,9 @@ class AggregatedOffer:
     installment_available: bool = False
     installment_months: Optional[int] = None
     credit_available: bool = False
+    monthly_installment: Optional[float] = None
+    bonus_amount: Optional[float] = None
+    bonus_pct: Optional[int] = None
     # Условия получения — только сохранённые в предложении (SF1-04)
     delivery_type: Optional[str] = None
     pickup_available: bool = False
@@ -174,6 +177,39 @@ def offer_payment_terms(row: Dict[str, Any]) -> Dict[str, Any]:
         "installment_months": months if months and months > 0 else None,
         "credit_available": bool(row.get("credit_available")) or "credit" in payments,
     }
+
+
+def offer_promo_terms(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Сохранённые условия рассрочки (ежемесячный платёж) и бонусов из raw_payload_json."""
+    payload = row.get("raw_payload_json") or "{}"
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except Exception:
+            payload = {}
+    terms = payload.get("promo_terms") if isinstance(payload, dict) else None
+    if not isinstance(terms, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    mi = terms.get("monthly_installment")
+    try:
+        if mi is not None and float(mi) > 0:
+            out["monthly_installment"] = float(mi)
+    except (TypeError, ValueError):
+        pass
+    ba = terms.get("bonus_amount")
+    try:
+        if ba is not None and float(ba) > 0:
+            out["bonus_amount"] = float(ba)
+    except (TypeError, ValueError):
+        pass
+    bp = terms.get("bonus_pct")
+    try:
+        if bp is not None and int(bp) > 0:
+            out["bonus_pct"] = int(bp)
+    except (TypeError, ValueError):
+        pass
+    return out
 
 
 @dataclass
@@ -511,6 +547,7 @@ class SearchCore:
                         seller_legal_name=od.get("seller_legal_name"),
                         seller_metadata_json=od.get("seller_metadata_json"),
                         **offer_payment_terms(od),
+                        **offer_promo_terms(od),
                         **offer_delivery_terms(od),
                         **offer_price_basis(od),
                         available_sizes=offer_available_sizes(od),
@@ -1093,6 +1130,7 @@ class SearchCore:
                 installment_available=pay.get("installment_available", False),
                 installment_months=pay.get("installment_months"),
                 credit_available=pay.get("credit_available", False),
+                **offer_promo_terms(od),
                 **offer_delivery_terms(od),
                 is_unit_price=basis.get("is_unit_price", False),
                 quantity=basis.get("quantity"),

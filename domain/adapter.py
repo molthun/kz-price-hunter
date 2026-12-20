@@ -370,6 +370,34 @@ def prepare_legacy_offer_v2(
         "availability": Availability.normalize(product.get("availability"), default=Availability.IN_STOCK),
         "city": city,
         "published_at": product.get("published_at"),
+        "installment_available": (
+            1 if product.get("installment_available") else 0
+            if "installment_available" in product else None
+        ),
+        "installment_months": (
+            int(product["installment_months"])
+            if product.get("installment_months") and int(product["installment_months"]) > 0
+            else None
+        ),
+        "credit_available": (
+            1 if product.get("credit_available") else 0
+            if "credit_available" in product else None
+        ),
+        "delivery_type": str(product.get("delivery_type") or "").strip() or None,
+        "promo_terms": (
+            {
+                k: v for k, v in {
+                    "monthly_installment": product.get("monthly_installment"),
+                    "bonus_amount": product.get("bonus_amount"),
+                    "bonus_pct": product.get("bonus_pct"),
+                }.items() if v is not None
+            }
+            if any(product.get(k) is not None for k in ("monthly_installment", "bonus_amount", "bonus_pct"))
+            else None
+        ),
+        "has_promo_fields": any(
+            k in product for k in ("installment_available", "monthly_installment", "bonus_amount")
+        ),
         "available_sizes": (
             _normalize_sizes(product.get("available_sizes"))
             if "available_sizes" in product and product.get("available_sizes") is not None
@@ -666,7 +694,8 @@ def _write_legacy_offers_v2(
         INSERT INTO offers (
             id, product_id, seller_id, channel_id, external_sku,
             url, image_url, price, old_price, currency, condition,
-            availability, city, published_at, observed_at, is_active,
+            availability, city, installment_available, installment_months,
+            credit_available, delivery_type, published_at, observed_at, is_active,
             created_at, updated_at
         )
         SELECT json_extract(value, '$.offer_id'), json_extract(value, '$.product_id'),
@@ -675,6 +704,10 @@ def _write_legacy_offers_v2(
                json_extract(value, '$.image_url'), json_extract(value, '$.price'),
                json_extract(value, '$.old_price'), 'KZT', json_extract(value, '$.condition'),
                json_extract(value, '$.availability'), json_extract(value, '$.city'),
+               COALESCE(json_extract(value, '$.installment_available'), 0),
+               json_extract(value, '$.installment_months'),
+               COALESCE(json_extract(value, '$.credit_available'), 0),
+               json_extract(value, '$.delivery_type'),
                json_extract(value, '$.published_at'), ?1, 1, ?1, ?1
         FROM json_each(?2) WHERE true
         ON CONFLICT(id) DO UPDATE SET
@@ -688,12 +721,49 @@ def _write_legacy_offers_v2(
             condition = excluded.condition,
             availability = excluded.availability,
             city = excluded.city,
+            installment_available = excluded.installment_available,
+            installment_months = excluded.installment_months,
+            credit_available = excluded.credit_available,
+            delivery_type = COALESCE(excluded.delivery_type, offers.delivery_type),
             observed_at = excluded.observed_at,
             is_active = 1,
             updated_at = excluded.updated_at
         """,
         (timestamp, _json_param(items)),
     )
+
+    promo_updates = [
+        {"offer_id": it["offer_id"], "promo_json": json.dumps(it["promo_terms"], ensure_ascii=False)}
+        for it in items if it.get("promo_terms")
+    ]
+    if promo_updates:
+        conn.execute(
+            """
+            UPDATE offers
+            SET raw_payload_json = json_set(
+                COALESCE(NULLIF(raw_payload_json, ''), '{}'),
+                '$.promo_terms',
+                json(j.promo_json)
+            )
+            FROM (
+                SELECT json_extract(value, '$.offer_id') AS offer_id,
+                       json_extract(value, '$.promo_json') AS promo_json
+                FROM json_each(?1)
+            ) AS j
+            WHERE offers.id = j.offer_id
+            """,
+            (_json_param(promo_updates),),
+        )
+    promo_clear_ids = list(dict.fromkeys(
+        it["offer_id"] for it in items if it.get("has_promo_fields") and not it.get("promo_terms")
+    ))
+    if promo_clear_ids:
+        conn.execute(
+            """UPDATE offers SET raw_payload_json = json_remove(raw_payload_json, '$.promo_terms')
+               WHERE id IN (SELECT value FROM json_each(?)) AND raw_payload_json IS NOT NULL
+                 AND raw_payload_json != '' AND json_valid(raw_payload_json)""",
+            (_json_param(promo_clear_ids),),
+        )
 
     sized_items = [it for it in items if it.get("available_sizes") is not None]
     if sized_items:

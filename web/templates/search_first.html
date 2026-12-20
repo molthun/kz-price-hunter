@@ -2303,6 +2303,55 @@
       white-space: nowrap;
     }
 
+    .offer-promo-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 4px;
+    }
+
+    .promo-installment-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #fef08a;
+      color: #854d0e;
+      border: 1px solid #facc15;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .promo-bonus-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      background: rgba(16, 185, 129, 0.14);
+      color: #047857;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .promo-express-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      background: rgba(59, 130, 246, 0.12);
+      color: #1d4ed8;
+      border: 1px solid rgba(59, 130, 246, 0.28);
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 0.73rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
     .btn-to-seller {
       display: inline-flex;
       align-items: center;
@@ -12343,6 +12392,7 @@
                 <div class="card-price-prefix">лучшая цена</div>
                 <div class="card-price-main">${minP ? 'от ' + formatPrice(minP) : 'Нет в наличии'}</div>
                 <div>${oldPriceHtml}</div>
+                ${offerPromoBadgesHtml(bestOff, true)}
               </div>
               <div style="display:flex; gap: 8px; align-items: center;">
                 <button class="btn-view-product" data-id="${escapeHtml(pId)}" onclick="event.stopPropagation(); openProduct(event, this.dataset.id)">
@@ -13331,6 +13381,10 @@
       if (prod.brand) badgesHtml += '<span class="badge badge-sellers">Бренд: ' + escapeHtml(prod.brand) + '</span>';
       const detailBarcode = prod.barcode || (prod.attributes && prod.attributes.barcode) || (data.barcodes && data.barcodes[0]);
       if (detailBarcode) badgesHtml += '<span class="badge badge-barcode" style="background:rgba(59,130,246,0.12); color:#2563eb; border:1px solid rgba(59,130,246,0.3); font-weight:600;" title="Штрихкод (EAN/GTIN)">🏷️ ' + escapeHtml(detailBarcode) + '</span>';
+      const promoSrc = (data.best_offer && (data.best_offer.installment_available || data.best_offer.bonus_amount))
+        ? data.best_offer
+        : offers.find(o => o.is_purchasable && (o.installment_available || o.bonus_amount));
+      if (promoSrc) badgesHtml += offerPromoBadgesHtml(promoSrc, true, true);
       document.getElementById('detailBadges').innerHTML = badgesHtml;
 
       // Attributes
@@ -13758,6 +13812,34 @@
       box.style.display = 'block';
     }
 
+    function offerPromoBadgesHtml(off, compact = false, inlineOnly = false) {
+      if (!off) return '';
+      const parts = [];
+      const months = Number(off.installment_months || 0);
+      const monthly = Number(off.monthly_installment || 0);
+      if (off.installment_available || months > 0) {
+        let label = months > 0 ? `0-0-${months}` : 'Рассрочка';
+        if (monthly > 0) {
+          label += ` · ${formatPrice(Math.round(monthly))}/мес`;
+        }
+        parts.push(`<span class="promo-installment-badge" title="Условия рассрочки по данным магазина">${escapeHtml(label)}</span>`);
+      }
+      const bonusAmt = Number(off.bonus_amount || 0);
+      const bonusPct = Number(off.bonus_pct || 0);
+      if (bonusAmt > 0) {
+        const bText = bonusPct > 0
+          ? (compact ? `+${bonusPct}% Б` : `+${bonusPct}% Б (${formatPrice(Math.round(bonusAmt))})`)
+          : `+${formatPrice(Math.round(bonusAmt))} Б`;
+        parts.push(`<span class="promo-bonus-badge" title="Бонусы по данным магазина: ${escapeHtml(formatPrice(Math.round(bonusAmt)))}">${escapeHtml(bText)}</span>`);
+      }
+      if (!compact && off.delivery_type === 'express') {
+        parts.push('<span class="promo-express-badge" title="Экспресс-доставка по данным магазина">⚡ Экспресс</span>');
+      }
+      if (!parts.length) return '';
+      if (inlineOnly) return parts.join(' ');
+      return `<div class="offer-promo-badges">${parts.join('')}</div>`;
+    }
+
     function renderOffersTable(offers) {
       const tableBody = document.getElementById('offersTableBody');
       if (offers.length === 0) {
@@ -13833,6 +13915,7 @@
             </td>
             <td>
               <div class="offer-price-cell">${formatPrice(off.price)}</div>
+              ${offerPromoBadgesHtml(off, false)}
               ${basisLabel ? '<div style="font-size:0.8rem; color:var(--text-muted);">' + escapeHtml(basisLabel) + '</div>' : ''}
               ${oldPriceHtml}
             </td>

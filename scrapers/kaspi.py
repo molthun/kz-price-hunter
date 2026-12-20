@@ -127,6 +127,60 @@ class KaspiScraper(PagedScraper):
             categories = card.get("categoryRu") or card.get("category") or []
             category = categories[-1] if categories else category_name
 
+            # Рассрочка, кредит, бонусы и доставка из того же ответа каталога (0 лишних запросов)
+            inst_available = False
+            inst_months = None
+            monthly_info = card.get("monthlyInstallment")
+            if isinstance(monthly_info, dict):
+                if monthly_info.get("installment"):
+                    inst_available = True
+                    try:
+                        m_id = int(monthly_info.get("id") or 0)
+                        if m_id > 0:
+                            inst_months = m_id
+                    except (TypeError, ValueError):
+                        pass
+
+            bonus_amount = None
+            promos = card.get("promo") or []
+            if isinstance(promos, list):
+                for pr in promos:
+                    if not isinstance(pr, dict):
+                        continue
+                    ptype = str(pr.get("type") or "").upper()
+                    if ptype == "LOAN":
+                        dur = pr.get("displayDuration")
+                        code = str(pr.get("code") or "")
+                        try:
+                            dur_int = int(dur) if dur is not None else 0
+                        except (TypeError, ValueError):
+                            dur_int = 0
+                        if dur_int > 0 and (code.startswith("00") or inst_available):
+                            inst_available = True
+                            if inst_months is None or dur_int > inst_months:
+                                inst_months = dur_int
+                    elif ptype == "BONUS":
+                        b_cur = price_value(pr.get("bonusInCurrency"))
+                        if b_cur > 0 and (bonus_amount is None or b_cur > bonus_amount):
+                            bonus_amount = round(b_cur)
+
+            if bonus_amount is None:
+                pmb = price_value(card.get("priceMinusBonus"))
+                if 0 < pmb < price:
+                    diff = round(price - pmb)
+                    if diff > 0:
+                        bonus_amount = diff
+
+            bonus_pct = None
+            if bonus_amount and price > 0:
+                pct = round((bonus_amount * 100.0) / price)
+                bonus_pct = max(1, pct)
+
+            monthly_payment = price_value(card.get("creditMonthlyPrice"))
+            credit_available = bool(card.get("loanAvailable"))
+            raw_delivery = str(card.get("deliveryDuration") or "").strip().lower()
+            delivery_type = raw_delivery or None
+
             products.append({
                 "shop": self.SHOP_NAME,
                 "id": f"kaspi_{card['id']}",
@@ -136,7 +190,14 @@ class KaspiScraper(PagedScraper):
                 "image_url": image_url,
                 "price": price,
                 "old_price_on_site": base_price if base_price > price else 0,
-                "city": self.city_name
+                "city": self.city_name,
+                "installment_available": inst_available,
+                "installment_months": inst_months,
+                "credit_available": credit_available,
+                "monthly_installment": monthly_payment if monthly_payment > 0 else None,
+                "bonus_amount": bonus_amount,
+                "bonus_pct": bonus_pct,
+                "delivery_type": delivery_type,
             })
         return ScanResult(products, complete=not cards)
 

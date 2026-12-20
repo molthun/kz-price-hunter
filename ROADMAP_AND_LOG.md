@@ -1,5 +1,13 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.79.0: Рассрочка, бонусы и доставка Kaspi в каталоге и карточках товаров
+
+- `scrapers/kaspi.py`: извлечение `installment_available`, `installment_months`, `credit_available`, `monthly_installment`, `bonus_amount`, `bonus_pct`, `delivery_type` из ответа каталога `pl/results` (0 дополнительных HTTP-запросов).
+- `domain/adapter.py`: запись `installment_available`, `installment_months`, `credit_available`, `delivery_type` в `offers` и `promo_terms` в `raw_payload_json` (с очисткой при исчезновении акции).
+- `domain/search_core.py`: добавлен `offer_promo_terms()` и поля `monthly_installment`, `bonus_amount`, `bonus_pct` в `AggregatedOffer` для карточек выдачи и детальной карточки товара.
+- `web/templates/search_first.html`: отображение бейджей `0-0-24 · N ₸/мес`, `+X% Б` и `⚡ Экспресс` в таблице предложений, шапке товара и карточках поиска.
+- `tests/scrapers/test_kaspi_installments.py`: контрактные тесты извлечения, записи и очистки акционных условий.
+
 ## 20.12.2026 — 6.78.0: Подключение 39-го магазина — Pulser (`pulser.kz`)
 
 - `scrapers/pulser.py`, `config.py`, `web/server.py`: подключён `PulserScraper` (19 категорий ПК, ноутбуков, комплектующих, мониторов, периферии и сетевого оборудования, чистый SSR без антибота, подтверждённый конец пагинации `/page-{n}-12`).
