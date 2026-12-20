@@ -131,7 +131,23 @@ class HalykScraper(PagedScraper):
                 full_url = f"https://halykmarket.kz/category/{url_path}"
                 
             image = p.get('picture') or p.get('image') or ''
-            
+
+            # Рассрочка и бонусы из того же ответа каталога Halyk Market (0 лишних запросов)
+            city_offer = p.get('city_offer') if isinstance(p.get('city_offer'), dict) else {}
+            loan_period = None
+            try:
+                lp = int(city_offer.get('loanPeriod') or 0)
+                if lp > 0:
+                    loan_period = lp
+            except (TypeError, ValueError):
+                pass
+            inst_available = loan_period is not None
+            monthly_payment = round(price / loan_period) if loan_period else None
+
+            bonus_amt = price_value(p.get('bonusAmount'))
+            bonus_amount = round(bonus_amt) if bonus_amt > 0 else None
+            bonus_pct = max(1, round((bonus_amount * 100.0) / price)) if bonus_amount and price > 0 else None
+
             products.append({
                 'id': f'halyk_{pid}',
                 'shop': cls.SHOP_NAME,
@@ -142,6 +158,12 @@ class HalykScraper(PagedScraper):
                 'price': price,
                 'old_price_on_site': old_price if old_price > price else 0,
                 'city': 'Алматы',
+                'installment_available': inst_available,
+                'installment_months': loan_period,
+                'credit_available': inst_available,
+                'monthly_installment': monthly_payment,
+                'bonus_amount': bonus_amount,
+                'bonus_pct': bonus_pct,
             })
 
         # Конец подтверждает только валидный products_total: без него короткая/пустая

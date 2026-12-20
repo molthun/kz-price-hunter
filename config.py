@@ -60,6 +60,7 @@ SHOP_KEYS = {
     "europharma": "Europharma",
     "french_house": "Французский Дом",
     "pulser": "Pulser",
+    "alstyle": "Al-Style",
 }
 
 # Региональная политика источников (docs/REGIONAL_PRICING.md):
@@ -108,6 +109,7 @@ SHOP_REGIONAL_POLICY = {
     "europharma": {"mode": "multi_city_price", "scan_cities": ("Алматы",), "target_cities": ("Алматы", "Астана"), "delivery_kz": False, "city_mechanism": "api:city"},
     "french_house": {"mode": "single_price_kz", "scan_cities": ("Казахстан",), "target_cities": ("Казахстан",), "delivery_kz": True, "city_mechanism": "none"},
     "pulser": {"mode": "single_price_kz", "scan_cities": ("Алматы",), "target_cities": ("Казахстан",), "delivery_kz": True, "city_mechanism": "none"},
+    "alstyle": {"mode": "single_price_kz", "scan_cities": ("Алматы",), "target_cities": ("Казахстан",), "delivery_kz": True, "city_mechanism": "none"},
 }
 
 
@@ -1780,6 +1782,28 @@ PULSER_CATEGORIES = [
     {"name": "Pulser: 🖨 Принтеры и МФУ", "url": "https://pulser.kz/category/printery-mfu-printer", "master": "office", "max_pages": 10},
     {"name": "Pulser: 🔋 ИБП и стабилизаторы", "url": "https://pulser.kz/category/besperebojnoe-pitanie-stabilizatory-ups", "master": "pc_components", "max_pages": 10},
     {"name": "Pulser: 🕹 Игровые консоли", "url": "https://pulser.kz/category/igrovye-konsoli-i-aksessuary", "master": "consoles", "max_pages": 10},
+]
+
+# 39. Al-Style (al-style.kz) — электроника, ноутбуки, ПК, ТВ, бытовая техника, инструменты
+ALSTYLE_CATEGORIES = [
+    {"name": "Al-Style: 💻 Ноутбуки", "url": "https://al-style.kz/catalog/noutbuki/", "master": "laptops", "max_pages": 15},
+    {"name": "Al-Style: 💻 Ультрабуки", "url": "https://al-style.kz/catalog/ultrabuki/", "master": "laptops", "max_pages": 10},
+    {"name": "Al-Style: 🖥 Компьютеры и комплектующие", "url": "https://al-style.kz/catalog/kompyutery/", "master": "pc_components", "max_pages": 20},
+    {"name": "Al-Style: 📱 Мобильные телефоны", "url": "https://al-style.kz/catalog/mobilnye_telefony_i_aksessuary/", "master": "smartphones", "max_pages": 15},
+    {"name": "Al-Style: 📱 Планшеты", "url": "https://al-style.kz/catalog/planshety_1/", "master": "tablets", "max_pages": 10},
+    {"name": "Al-Style: ⌚ Смарт-часы и браслеты", "url": "https://al-style.kz/catalog/smart_chasy_i_braslety/", "master": "wearables", "max_pages": 10},
+    {"name": "Al-Style: 📺 Телевизоры и аксессуары", "url": "https://al-style.kz/catalog/televizory_i_aksessuary/", "master": "tv", "max_pages": 15},
+    {"name": "Al-Style: 🎧 Аудиотехника", "url": "https://al-style.kz/catalog/audiotekhnika/", "master": "audio", "max_pages": 15},
+    {"name": "Al-Style: 🏠 Бытовая техника", "url": "https://al-style.kz/catalog/bytovaya_tekhnika/", "master": "appliances", "max_pages": 20},
+    {"name": "Al-Style: 📡 Сетевое и серверное оборудование", "url": "https://al-style.kz/catalog/setevoe_i_servernoe_oborudovanie/", "master": "networking", "max_pages": 15},
+    {"name": "Al-Style: 🖨 Офисная техника", "url": "https://al-style.kz/catalog/ofisnaya_tekhnika/", "master": "office", "max_pages": 15},
+    {"name": "Al-Style: 💾 Носители информации", "url": "https://al-style.kz/catalog/nositeli_informatsii/", "master": "pc_components", "max_pages": 10},
+    {"name": "Al-Style: 🎮 Игровые устройства", "url": "https://al-style.kz/catalog/igrushki_igrovye_ustroystva_aksessuary/", "master": "consoles", "max_pages": 10},
+    {"name": "Al-Style: 🛠 Инструменты", "url": "https://al-style.kz/catalog/instrumenty/", "master": "tools", "max_pages": 15},
+    {"name": "Al-Style: 🛴 Электротранспорт", "url": "https://al-style.kz/catalog/elektrotransport/", "master": "transport", "max_pages": 10},
+    {"name": "Al-Style: 🌿 Садовая техника", "url": "https://al-style.kz/catalog/sadovaya_tekhnika/", "master": "garden", "max_pages": 10},
+    {"name": "Al-Style: 📹 Системы безопасности", "url": "https://al-style.kz/catalog/sistemy_bezopasnosti/", "master": "electronics", "max_pages": 15},
+    {"name": "Al-Style: 📷 Экшн-камеры и фото", "url": "https://al-style.kz/catalog/ekshn_kamery_i_aksessuary_dlya_fototekhniki/", "master": "photo", "max_pages": 10},
 ]
 
 # 36. Wildberries Казахстан (отключён решением владельца из-за антибот-защиты WBAAS)

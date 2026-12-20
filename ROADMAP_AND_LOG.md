@@ -1,5 +1,12 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.80.0: 40-й магазин Al-Style, рассрочка/бонусы Halyk Market и автосжатие длинных промптов Ollama
+
+- `ai_service.py`: логирование тела ошибки при `resp.status != 200` и автоматический однократный повтор с компактным сжатием середины промпта при `HTTP 400` (`context length`) от Ollama.
+- `scrapers/halyk.py`: извлечение `city_offer.loanPeriod` (`installment_available`, `installment_months`, `monthly_installment`) и `bonusAmount` (`bonus_amount`, `bonus_pct`).
+- `scrapers/alstyle.py`, `config.py`, `web/server.py`, `domain/adapter.py`: подключён 40-й магазин **Al-Style (`al-style.kz`)** — 18 категорий через 1C-Bitrix SSR + композитные блоки розничных цен (`BX-ACTION-TYPE: get_dynamic`).
+- `tests/scrapers/test_alstyle.py`, `tests/scrapers/test_kaspi_installments.py`: контрактные тесты Al-Style и рассрочки/бонусов Halyk Market.
+
 ## 20.12.2026 — 6.79.0: Рассрочка, бонусы и доставка Kaspi в каталоге и карточках товаров
 
 - `scrapers/kaspi.py`: извлечение `installment_available`, `installment_months`, `credit_available`, `monthly_installment`, `bonus_amount`, `bonus_pct`, `delivery_type` из ответа каталога `pl/results` (0 дополнительных HTTP-запросов).

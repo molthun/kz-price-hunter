@@ -1036,7 +1036,8 @@ async def _call_local_api(prompt: str, api_base: str, model: str, api_key: str,
                           timeout_seconds: float,
                           image_bytes: Optional[bytes] = None,
                           mime_type: str = "image/jpeg",
-                          on_token: Optional[Callable[[str], Any]] = None) -> Optional[Dict[str, Any]]:
+                          on_token: Optional[Callable[[str], Any]] = None,
+                          _compacted: bool = False) -> Optional[Dict[str, Any]]:
     url = f"{api_base.rstrip('/')}/chat/completions"
     if image_bytes:
         import base64
@@ -1055,7 +1056,7 @@ async def _call_local_api(prompt: str, api_base: str, model: str, api_key: str,
         ],
         "response_format": {"type": "json_object"},
         "temperature": 0.1,
-        "max_tokens": MAX_OUTPUT_TOKENS,
+        "max_tokens": min(MAX_OUTPUT_TOKENS, 2048) if _compacted else MAX_OUTPUT_TOKENS,
         # Без этого qwen3 сначала «рассуждает»: на стенде 43 с вместо 4 с на тот же ответ (29.10.2026)
         "reasoning_effort": "none",
     }
@@ -1068,7 +1069,26 @@ async def _call_local_api(prompt: str, api_base: str, model: str, api_key: str,
             async with session.post(url, json=payload, headers=_local_headers(api_key)) as resp:
                 _note_call(http_status=resp.status, model=model)
                 if resp.status != 200:
-                    print(f"[AI Service] Локальная модель ответила HTTP {resp.status} ({model})")
+                    err_body = ""
+                    try:
+                        err_body = (await resp.text()).strip().replace("\n", " ")[:180]
+                    except Exception:
+                        pass
+                    if (
+                        resp.status == 400
+                        and not _compacted
+                        and len(prompt) > 4500
+                        and ("context length" in err_body.lower() or "too long" in err_body.lower())
+                    ):
+                        # Сжимаем середину длинного промпта (сохраняя инструкцию в начале и формат ответа в конце)
+                        compact_prompt = prompt[:4800] + "\n...[часть контекста сокращена под лимит окна]...\n" + prompt[-2000:]
+                        print(f"[AI Service] Промпт ({len(prompt)} симв.) превысил контекст {model}, повтор со сжатием")
+                        return await _call_local_api(
+                            compact_prompt, api_base, model, api_key, timeout_seconds,
+                            image_bytes=image_bytes, mime_type=mime_type, on_token=on_token, _compacted=True,
+                        )
+                    suffix = f" — {err_body}" if err_body else ""
+                    print(f"[AI Service] Локальная модель ответила HTTP {resp.status} ({model}){suffix}")
                     _note_call(failure=f"http_{resp.status}")
                     return None
                 if on_token is not None:

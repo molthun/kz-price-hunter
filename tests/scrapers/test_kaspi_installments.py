@@ -179,6 +179,33 @@ class TestKaspiInstallments(unittest.TestCase):
         self.assertEqual(offer_promo_terms(row2), {})
         self.assertNotIn("promo_terms", json.loads(row2["raw_payload_json"] or "{}"))
 
+    def test_halyk_extracts_installment_and_bonus(self):
+        from scrapers.halyk import HalykScraper
+        payload = {
+            "products_total": 1,
+            "products": [
+                {
+                    "id": "1212594304",
+                    "name": "Смартфон Apple iPhone 17 Pro Max 512Gb",
+                    "price": 786925,
+                    "oldprice": 0,
+                    "bonusAmount": 30000,
+                    "url": "/smartfony/iphone-17-pro-max",
+                    "picture": "https://halykmarket.kz/img/test.jpg",
+                    "city_offer": {"loanPeriod": 24, "price": 786925},
+                }
+            ],
+        }
+        res = HalykScraper.parse_response(payload, "Смартфоны", page=1)
+        items = list(res)
+        self.assertEqual(len(items), 1)
+        it = items[0]
+        self.assertTrue(it["installment_available"])
+        self.assertEqual(it["installment_months"], 24)
+        self.assertEqual(it["monthly_installment"], round(786925 / 24))
+        self.assertEqual(it["bonus_amount"], 30000)
+        self.assertEqual(it["bonus_pct"], 4)
+
 
 if __name__ == "__main__":
     unittest.main()

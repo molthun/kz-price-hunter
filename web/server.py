@@ -70,6 +70,7 @@ from config import (
     EUROPHARMA_CATEGORIES,
     FRENCH_HOUSE_CATEGORIES,
     PULSER_CATEGORIES,
+    ALSTYLE_CATEGORIES,
     MASTER_CATEGORIES,
     get_wave_plan,
     get_wave_interval_seconds,
@@ -152,6 +153,7 @@ from scrapers.kimex import KimexScraper
 from scrapers.europharma import EuropharmaScraper
 from scrapers.french_house import FrenchHouseScraper
 from scrapers.pulser import PulserScraper
+from scrapers.alstyle import AlStyleScraper
 from search_engine import get_best_price_summary
 import ai_service
 import data_quality
@@ -4407,6 +4409,7 @@ SHOP_REGISTRY = {
     "europharma": (EuropharmaScraper, EUROPHARMA_CATEGORIES, "Europharma"),
     "french_house": (FrenchHouseScraper, FRENCH_HOUSE_CATEGORIES, "Французский Дом"),
     "pulser": (PulserScraper, PULSER_CATEGORIES, "Pulser"),
+    "alstyle": (AlStyleScraper, ALSTYLE_CATEGORIES, "Al-Style"),
 }
 
 # Сколько магазинов обходить одновременно (у каждого свой сайт, поэтому нагрузка не суммируется)
