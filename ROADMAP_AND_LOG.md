@@ -1,5 +1,11 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.84.0: ИИ-идентификация Б/У объявлений через Vision (`qwen3.5:9b`) + `SearXNG`
+
+- `domain/used_ai_identifier.py`: 3-ступенчатый конвейер для Б/У объявлений — фильтр спама по правилам, анализ фото в RAM через `ai_service.call_local_api(..., image_bytes=...)` (нативный Vision `qwen3.5:9b`) + подсказки `SearXNG`, сохранение вердикта в `raw_payload_json.used_ai`, скрытие спама (`is_active=0`) и безопасная привязка к карточке нового товара (`_merge_v2_canonical_products_conn`, ценовой коридор 25%–98%).
+- `web/server.py`: подключён фоновый воркер `used_ai_background_worker(app)` с соблюдением политики паузы GPU.
+- `tests/domain/test_used_ai_identifier.py`: модульные тесты фильтра спама, скрытия рекламы, привязки Б/У к новым карточкам и защиты от фейково-дешёвых объявлений.
+
 ## 20.12.2026 — 6.83.0: Подключение Б/У и trade-in рынка Казахстана (OLX.kz, Kaspi Объявления, Breezy.kz)
 
 - `scrapers/olx.py`, `scrapers/kaspi_obyav.py`, `scrapers/breezy.py`: подключены 3 площадки вторичного рынка с фильтрацией мусорных объявлений (цена < 5 000 ₸, скупка/ремонт/запчасти), извлечением города, `condition` (`USED` / `REFURBISHED`) и рассрочки Breezy.

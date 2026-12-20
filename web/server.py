@@ -4968,6 +4968,39 @@ async def mpn_merge_background_worker(app):
             await asyncio.sleep(300.0)
 
 
+async def used_ai_background_worker(app):
+    """Фоновая ИИ-идентификация Б/У объявлений: фильтр спама + Vision (qwen3.5:9b) + SearXNG + привязка к новым товарам."""
+    from database import get_connection
+    from domain.catalog_enrichment_ai import ai_pause_reason
+    from domain.used_ai_identifier import process_used_batch
+    import config as app_config
+
+    await asyncio.sleep(120.0)
+    while True:
+        try:
+            cfg = app_config.get_ai_config()
+            can_run_ai = ai_pause_reason(cfg) is None
+            stats = await process_used_batch(
+                get_connection,
+                limit=3 if can_run_ai else 25,
+                use_ai=can_run_ai,
+                use_web=True,
+            )
+            if stats.get("processed", 0) > 0:
+                print(
+                    f"[UsedAI] Проверено Б/У: {stats['processed']} "
+                    f"(спам скрыт: {stats['hidden_spam']}, привязано к новым: {stats['linked_to_new']}, Vision: {stats['vision_calls']})"
+                )
+                await asyncio.sleep(45.0)
+            else:
+                await asyncio.sleep(600.0)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            print(f"[UsedAI] Ошибка фоновой проверки Б/У: {type(e).__name__}: {e}")
+            await asyncio.sleep(180.0)
+
+
 def get_categories_overview():
     """Возвращает информацию обо всех мастер-категориях: количество товаров в базе, статус волн, магазины."""
     from database import get_connection
@@ -7194,6 +7227,7 @@ async def background_tasks(app):
         asyncio.create_task(product_evidence_background_worker()),
         asyncio.create_task(catalog_enrichment_background_worker(app)),
         asyncio.create_task(mpn_merge_background_worker(app)),
+        asyncio.create_task(used_ai_background_worker(app)),
         asyncio.create_task(family_refresh_background_worker(app)),
         asyncio.create_task(freshness_reaper_background_worker(app)),
         asyncio.create_task(notification_worker()),
