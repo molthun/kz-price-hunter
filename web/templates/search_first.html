@@ -7357,32 +7357,32 @@
           </div>
           <div class="profile-sizes-grid">
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
-              Моя обувь (EU)
+              Моя обувь (EU / стопа см)
               <select id="profileShoeSize" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой размер обуви">
                 <option value="">Не указан</option>
-                <option value="34">34</option><option value="34.5">34.5</option>
-                <option value="35">35</option><option value="35.5">35.5</option>
-                <option value="36">36</option><option value="36.5">36.5</option>
-                <option value="37">37</option><option value="37.5">37.5</option>
-                <option value="38">38</option><option value="38.5">38.5</option>
-                <option value="39">39</option><option value="39.5">39.5</option>
-                <option value="40">40</option><option value="40.5">40.5</option>
-                <option value="41">41</option><option value="41.5">41.5</option>
-                <option value="42">42</option><option value="42.5">42.5</option>
-                <option value="43">43</option><option value="43.5">43.5</option>
-                <option value="44">44</option><option value="44.5">44.5</option>
-                <option value="45">45</option><option value="46">46</option>
-                <option value="47">47</option><option value="48">48</option>
+                <option value="34">34 (21.5 см)</option><option value="34.5">34.5 (22 см)</option>
+                <option value="35">35 (22.5 см)</option><option value="35.5">35.5 (22.8 см)</option>
+                <option value="36">36 (23 см)</option><option value="36.5">36.5 (23.3 см)</option>
+                <option value="37">37 (23.5 см)</option><option value="37.5">37.5 (24 см)</option>
+                <option value="38">38 (24.5 см)</option><option value="38.5">38.5 (24.8 см)</option>
+                <option value="39">39 (25 см)</option><option value="39.5">39.5 (25.3 см)</option>
+                <option value="40">40 (25.5 см)</option><option value="40.5">40.5 (26 см)</option>
+                <option value="41">41 (26.5 см)</option><option value="41.5">41.5 (26.8 см)</option>
+                <option value="42">42 (27 см)</option><option value="42.5">42.5 (27.3 см)</option>
+                <option value="43">43 (27.5 см)</option><option value="43.5">43.5 (28 см)</option>
+                <option value="44">44 (28.5 см)</option><option value="44.5">44.5 (29 см)</option>
+                <option value="45">45 (29.5 см)</option><option value="46">46 (30 см)</option>
+                <option value="47">47 (30.5 см)</option><option value="48">48 (31 см)</option>
               </select>
             </label>
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
-              Моя одежда
+              Моя одежда (INT / ГОСТ)
               <select id="profileClothingSize" class="profile-city-dropdown" onchange="onUserSizesChanged()" aria-label="Мой размер одежды">
                 <option value="">Не указан</option>
-                <option value="XXS">XXS</option><option value="XS">XS</option>
-                <option value="S">S</option><option value="M">M</option>
-                <option value="L">L</option><option value="XL">XL</option>
-                <option value="XXL">XXL</option><option value="XXXL">XXXL</option>
+                <option value="XXS">XXS (40)</option><option value="XS">XS (42)</option>
+                <option value="S">S (44–46)</option><option value="M">M (46–48)</option>
+                <option value="L">L (48–50)</option><option value="XL">XL (50–52)</option>
+                <option value="XXL">XXL (52–54)</option><option value="XXXL">XXXL (54–56)</option>
               </select>
             </label>
             <label style="display:flex;flex-direction:column;gap:6px;font-size:0.85rem;font-weight:600;">
@@ -8426,12 +8426,20 @@
       const kidHeights = [56,62,68,74,80,86,92,98,104,110,116,122,128,134,140,146,152,158,164,170];
       const kidShoes = [17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39];
       const adultShoes = ['34','34.5','35','35.5','36','36.5','37','37.5','38','38.5','39','39.5','40','40.5','41','41.5','42','42.5','43','43.5','44','44.5','45','46','47','48'];
-      const adultCloth = ['XXS','XS','S','M','L','XL','XXL','XXXL'];
+      const adultClothOpts = [
+        ['XXS','XXS (40)'],['XS','XS (42)'],['S','S (44–46)'],['M','M (46–48)'],
+        ['L','L (48–50)'],['XL','XL (50–52)'],['XXL','XXL (52–54)'],['XXXL','XXXL (54–56)']
+      ];
       const diapers = ['1 (2-5 кг)','2 (3-6 кг)','3 (4-9 кг)','4 (7-18 кг)','5 (11-25 кг)','6 (15+ кг)'];
 
       box.innerHTML = fam.map((m, idx) => {
         const isChild = m.role !== 'adult';
         const icon = isChild ? '👶' : '🧑';
+        const hm = String(m.height || '').match(/(\d{2,3})/);
+        const hNum = hm ? hm[1] : '';
+        const clothSelectHtml = '<option value="">Не указан</option>' + adultClothOpts.map(([v, lbl]) =>
+          `<option value="${v}"${m.clothing === v ? ' selected' : ''}>${lbl}</option>`
+        ).join('');
         return `
           <div style="border:1px solid var(--border-color); border-radius:10px; padding:10px 12px; background:var(--bg-subtle, rgba(148,163,184,0.06));">
             <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
@@ -8446,8 +8454,9 @@
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px;">
               ${isChild ? `
                 <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
-                  Рост (см)
-                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'height', this.value)">${_optsHtml(kidHeights, m.height, 'рост ', ' см')}</select>
+                  Точный рост (см)
+                  <input type="number" min="50" max="175" step="1" value="${escapeHtml(hNum)}" placeholder="Напр.: 101"
+                    class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'height', this.value ? ('рост ' + this.value) : '')" />
                 </label>
                 <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
                   Обувь (EU)
@@ -8463,8 +8472,8 @@
                   <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'shoe', this.value)">${_optsHtml(adultShoes, m.shoe)}</select>
                 </label>
                 <label style="display:flex;flex-direction:column;gap:4px;font-size:0.78rem;font-weight:600;">
-                  Одежда
-                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'clothing', this.value)">${_optsHtml(adultCloth, m.clothing)}</select>
+                  Одежда (INT / ГОСТ)
+                  <select class="profile-city-dropdown" onchange="updateFamilySizeField(${idx}, 'clothing', this.value)">${clothSelectHtml}</select>
                 </label>
               `}
             </div>
@@ -8585,12 +8594,29 @@
         '<span class="card-sizes-label">Размеры:</span>' + chips + more + '</div>';
     }
 
+    const CLOTHING_GOST_MAP = {
+      'XXS': ['XXS', '40'],
+      'XS': ['XS', '42'],
+      'S': ['S', '44', '46'],
+      'M': ['M', '46', '48'],
+      'L': ['L', '48', '50'],
+      'XL': ['XL', '50', '52'],
+      'XXL': ['XXL', '52', '54'],
+      'XXXL': ['XXXL', '54', '56'],
+    };
+
+    function expandClothingToGostSizes(rawCloth) {
+      const c = String(rawCloth || '').trim().toUpperCase();
+      if (!c) return [];
+      return CLOTHING_GOST_MAP[c] || [c];
+    }
+
     function getSavedSizesList() {
       const s = getUserSizes();
-      const all = [s.shoe, s.clothing, ...expandHeightToGostSizes(s.ownHeight), s.kidsHeight];
+      const all = [s.shoe, ...expandClothingToGostSizes(s.clothing), ...expandHeightToGostSizes(s.ownHeight), s.kidsHeight];
       (s.family || []).forEach(m => {
         if (m.shoe) all.push(m.shoe);
-        if (m.clothing) all.push(m.clothing);
+        if (m.clothing) all.push(...expandClothingToGostSizes(m.clothing));
         if (m.height) all.push(...expandHeightToGostSizes(m.height));
       });
       return [...new Set(all.filter(Boolean))];
@@ -8606,7 +8632,8 @@
       }
       if (kind === 'apparel') {
         const famHeights = fam.flatMap(m => expandHeightToGostSizes(m.height));
-        return [...new Set([s.clothing, ...expandHeightToGostSizes(s.ownHeight), s.kidsHeight, ...fam.map(m => m.clothing), ...famHeights].filter(Boolean))];
+        const famCloth = fam.flatMap(m => expandClothingToGostSizes(m.clothing));
+        return [...new Set([...expandClothingToGostSizes(s.clothing), ...expandHeightToGostSizes(s.ownHeight), s.kidsHeight, ...famCloth, ...famHeights].filter(Boolean))];
       }
       return getSavedSizesList();
     }
