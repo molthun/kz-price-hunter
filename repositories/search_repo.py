@@ -977,6 +977,30 @@ class SearchRepository(BaseRepository):
 
         return [products_map[pid] for pid in ordered_product_ids if products_map[pid]["offers"]]
 
+    def _matched_table_expr(self, ids_sql: str, ids_params: list) -> tuple[str, list]:
+        """Materialize matching product IDs into a per-connection TEMP TABLE once per unique query."""
+        cache = getattr(self, "_matched_temp_cache", None)
+        if cache is None:
+            cache = {}
+            self._matched_temp_cache = cache
+        changes = getattr(self.conn, "total_changes", 0)
+        key = (ids_sql, tuple(ids_params), changes)
+        tbl = cache.get(key)
+        if tbl:
+            return tbl, []
+        tbl = f"_m_ids_{len(cache)}"
+        try:
+            self.conn.execute(f"DROP TABLE IF EXISTS temp.{tbl}")
+            self.conn.execute(f"CREATE TEMP TABLE {tbl} (id TEXT PRIMARY KEY)")
+            self.conn.execute(f"INSERT OR IGNORE INTO temp.{tbl} (id) {ids_sql}", ids_params)
+            # Re-read total_changes AFTER our own temp insert so subsequent calls on the same conn hit cache
+            new_changes = getattr(self.conn, "total_changes", changes)
+            cache[(ids_sql, tuple(ids_params), new_changes)] = tbl
+            cache[key] = tbl
+            return tbl, []
+        except sqlite3.OperationalError:
+            return f"({ids_sql})", list(ids_params)
+
     def count_search_products(
         self,
         search_text: str = "",
@@ -1005,12 +1029,12 @@ class SearchRepository(BaseRepository):
             min_price=min_price, max_price=max_price,
         )
         ids_sql, ids_params = self._matching_product_ids(search_text, conditions, params, brand, category, model, kind)
+        tbl, tbl_params = self._matched_table_expr(ids_sql, ids_params)
         row = self.fetchone(
-            f"""WITH matched AS MATERIALIZED ({ids_sql})
-                SELECT COUNT(DISTINCT COALESCE(p.family_id, p.id)) as cnt
-                FROM matched m
+            f"""SELECT COUNT(DISTINCT COALESCE(p.family_id, p.id)) as cnt
+                FROM {tbl} m
                 CROSS JOIN canonical_products p ON p.id = m.id""",
-            ids_params,
+            tbl_params,
         )
         return {
             "total_products": int(row["cnt"]) if row else 0,
@@ -1061,18 +1085,18 @@ class SearchRepository(BaseRepository):
             ids_sql, ids_params = self._matching_product_ids(
                 search_text, conditions, params, facet_brand, facet_category, facet_model, facet_kind,
             )
+            tbl, tbl_params = self._matched_table_expr(ids_sql, ids_params)
             return self.fetchall(
                 f"""
-                WITH matched AS MATERIALIZED ({ids_sql})
                 SELECT p.{column} as value, COUNT(DISTINCT COALESCE(p.family_id, p.id)) as count
-                FROM matched m
+                FROM {tbl} m
                 CROSS JOIN canonical_products p ON p.id = m.id
                 WHERE COALESCE(p.{column}, '') != ''
                 GROUP BY p.{column}
                 ORDER BY count DESC, value ASC
                 LIMIT {limit}
                 """,
-                ids_params,
+                tbl_params,
             )
 
         def offer_facet(select: str, group: str, extra: str, limit: int, drop: str) -> List[Any]:
@@ -1080,11 +1104,11 @@ class SearchRepository(BaseRepository):
             ids_sql, ids_params = self._matching_product_ids(
                 search_text, facet_conditions, facet_params, brand, category, model, kind,
             )
+            tbl, tbl_params = self._matched_table_expr(ids_sql, ids_params)
             return self.fetchall(
                 f"""
-                WITH matched AS MATERIALIZED ({ids_sql})
                 SELECT {select}, COUNT(DISTINCT COALESCE(fp.family_id, o.product_id)) as count
-                FROM matched m
+                FROM {tbl} m
                 CROSS JOIN canonical_products fp ON fp.id = m.id
                 CROSS JOIN offers o ON o.product_id = fp.id
                 JOIN sellers s ON o.seller_id = s.id
@@ -1095,7 +1119,7 @@ class SearchRepository(BaseRepository):
                 ORDER BY count DESC, {group} ASC
                 LIMIT {limit}
                 """,
-                ids_params + facet_params,
+                tbl_params + facet_params,
             )
 
         facet_cat_for_group = None
@@ -1267,15 +1291,15 @@ class SearchRepository(BaseRepository):
                     arguments.get('brand') or parsed.detected_brand, arguments.get('category'),
                     arguments.get('model'), arguments.get('kind')
                 )
+                base_tbl, base_tbl_params = self._matched_table_expr(base_sql, base_values)
                 all_attr_rows = self.fetchall(f'''
-                    WITH matched AS MATERIALIZED ({base_sql})
                     SELECT pa.key, pa.value, COUNT(DISTINCT COALESCE(p.family_id, p.id)) AS count
-                    FROM matched m
+                    FROM {base_tbl} m
                     CROSS JOIN canonical_products p ON p.id = m.id
                     CROSS JOIN product_search_attributes pa ON pa.product_id = p.id
                     WHERE pa.source_title = p.title
                     GROUP BY pa.key, pa.value
-                ''', base_values)
+                ''', base_tbl_params)
                 key_totals: Dict[str, int] = {}
                 for r in all_attr_rows:
                     k = r['key']
@@ -1435,10 +1459,10 @@ class SearchRepository(BaseRepository):
                     arguments.get('model'), arguments.get('kind'),
                 )
                 # Размер считается только у предложений, которые сами проходят город, продавца и цену
+                sz_tbl, sz_tbl_params = self._matched_table_expr(sz_sql, sz_values)
                 sz_rows = self.fetchall(
-                    f'''WITH matched AS MATERIALIZED ({sz_sql})
-                        SELECT os.size AS value, COUNT(DISTINCT COALESCE(p.family_id, p.id)) AS count
-                        FROM matched m
+                    f'''SELECT os.size AS value, COUNT(DISTINCT COALESCE(p.family_id, p.id)) AS count
+                        FROM {sz_tbl} m
                         CROSS JOIN canonical_products p ON p.id = m.id
                         CROSS JOIN offers o ON o.product_id = p.id
                         JOIN sellers s ON o.seller_id = s.id
@@ -1446,7 +1470,7 @@ class SearchRepository(BaseRepository):
                         JOIN offer_sizes os ON os.offer_id = o.id
                         WHERE {" AND ".join(sz_conditions)}
                         GROUP BY os.size LIMIT 80''',
-                    list(sz_values) + list(sz_params),
+                    list(sz_tbl_params) + list(sz_params),
                 )
                 if sz_rows or 'size' in chosen:
                     sz_values_list = sorted(
@@ -1457,16 +1481,15 @@ class SearchRepository(BaseRepository):
                     if sz_rows:
                         cat_confirmed_kind = classify_confirmed_size_kind(cat_key, '') if cat_key else None
                         cur = self.conn.execute(
-                            f'''WITH matched AS MATERIALIZED ({sz_sql})
-                                SELECT DISTINCT p.category, p.title
-                                FROM matched m
+                            f'''SELECT DISTINCT p.category, p.title
+                                FROM {sz_tbl} m
                                 CROSS JOIN canonical_products p ON p.id = m.id
                                 CROSS JOIN offers o ON o.product_id = p.id
                                 JOIN sellers s ON o.seller_id = s.id
                                 JOIN channels c ON o.channel_id = c.id
                                 JOIN offer_sizes os ON os.offer_id = o.id
                                 WHERE {" AND ".join(sz_conditions)}''',
-                            list(sz_values) + list(sz_params),
+                            list(sz_tbl_params) + list(sz_params),
                         )
                         try:
                             seen_kind = None
@@ -1500,15 +1523,15 @@ class SearchRepository(BaseRepository):
                         arguments.get('model'), arguments.get('kind')
                     )
                 ph = ",".join("?" for _ in unchosen_keys)
+                base_tbl, base_tbl_params = self._matched_table_expr(base_sql, base_values)
                 batch_rows = self.fetchall(f'''
-                    WITH matched AS MATERIALIZED ({base_sql})
                     SELECT pa.key, pa.value, COUNT(DISTINCT COALESCE(p.family_id, p.id)) AS count
-                    FROM matched m
+                    FROM {base_tbl} m
                     CROSS JOIN canonical_products p ON p.id = m.id
                     CROSS JOIN product_search_attributes pa ON pa.product_id = p.id
                     WHERE pa.key IN ({ph}) AND pa.source_title = p.title
                     GROUP BY pa.key, pa.value
-                ''', list(base_values) + unchosen_keys)
+                ''', list(base_tbl_params) + unchosen_keys)
                 for r in batch_rows:
                     batched_attr_rows.setdefault(r['key'], []).append({'value': r['value'], 'count': int(r['count'])})
 

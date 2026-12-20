@@ -1395,6 +1395,11 @@ async def search_v2_handler(request):
     )
     import local_search
     req_ip = client_ip(request)
+    browse_cache = getattr(getattr(request, "app", None), "get", lambda *_: None)("search_browse_cache")
+    if not query and phase not in ("preview", "final") and browse_cache is not None:
+        cached_browse = browse_cache.get(preview_sig)
+        if cached_browse is not None:
+            return web.json_response(cached_browse, status=200)
     continuation = None
     if phase == "final" and preview_token:
         continuation = local_search.consume_preview_continuation(preview_token, req_ip, preview_sig)
@@ -1486,7 +1491,10 @@ async def search_v2_handler(request):
 
             if resolved_barcode_info:
                 await _apply_barcode_matches(data, query, resolved_barcode_info)
-            return web.json_response(data, status=500 if data.get('outcome') == 'ERROR' else 200)
+            status_code = 500 if data.get('outcome') == 'ERROR' else 200
+            if status_code == 200 and not query and phase not in ("preview", "final") and browse_cache is not None:
+                browse_cache[preview_sig] = data
+            return web.json_response(data, status=status_code)
         resp = await asyncio.to_thread(_run_search_v2_sync, **arguments)
         data = resp.to_dict()
         data['search_phase'] = 'final'
@@ -1498,6 +1506,8 @@ async def search_v2_handler(request):
         if resolved_barcode_info:
             await _apply_barcode_matches(data, query, resolved_barcode_info)
         status_code = 500 if getattr(resp, "outcome", None) == "ERROR" else 200
+        if status_code == 200 and not query and phase not in ("preview", "final") and browse_cache is not None:
+            browse_cache[preview_sig] = data
         return web.json_response(data, status=status_code)
     except Exception as e:
         print(f"[API search v2] Ошибка: {e}")
@@ -8041,6 +8051,8 @@ def create_app():
     app.on_startup.append(_init_thread_pool)
     app["stats_cache"] = BoundedTTLCache(maxsize=128, ttl=STATS_CACHE_TTL_SECONDS)
     _register_stats_cache(app["stats_cache"])
+    app["search_browse_cache"] = BoundedTTLCache(maxsize=256, ttl=STATS_CACHE_TTL_SECONDS)
+    _register_stats_cache(app["search_browse_cache"])
     if ALLOW_DEV_LOGIN:
         print("[Auth] 🧑‍💻 Вход разработчика включен (локальный запуск): кнопка «Вход разработчика» в шапке, права администратора")
     elif not ADMIN_TELEGRAM_IDS:
