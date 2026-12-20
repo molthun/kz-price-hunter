@@ -39,12 +39,19 @@ def decision(answer,categories,current,rule=None):
     reason=answer['reason'].strip()[:240] if explained else 'Помощник предложил раздел без пояснения. Нужна проверка.'
     apply=bool(target and confidence>=0.90 and explained)
     existing=next((c for c in categories if c['name']==current),None)
+    # Если помощник подтвердил ту же ветку, вернув родительский раздел текущей узкой подкатегории —
+    # сохраняем текущую узкую подкатегорию и засчитываем как подтверждение (не кидаем в review).
     if target and target['parent_id'] is None and existing and existing['parent_id']:
-        # Запрещаем обобщение внутри той же ветки (например, Смартфоны -> Электроника),
-        # но разрешаем уверенный перенос (>=0.95) в другую корневую ветку, если товар попал не туда.
         same_branch = (existing['parent_id'] == target['id'])
-        if same_branch or confidence < 0.95:
+        if same_branch and confidence >= 0.85:
+            target = existing
+            cid = existing['id']
+            apply = bool(explained)
+            reason = 'Ветка подтверждена помощником, сохранена текущая подкатегория'
+        elif same_branch or confidence < 0.95:
             apply=False;reason='Предложен слишком общий раздел. Нужна проверка администратора.'
+    if target and existing and target['id'] == existing['id'] and confidence >= 0.85 and explained:
+        apply = True
     if target and rule and rule!=cid:
         apply=False;reason='Название и помощник указывают на разные типы. '+reason
     if not target:
@@ -79,7 +86,14 @@ def prompt(product,categories,sources,web_hints=None):
     for cat in categories:
         matches=[a for a in [cat['name'],*cat.get('aliases',[])] if isinstance(a,str) and len(a)<=80 and TaxonomyMapper._words_match(a,product['title'])]
         if matches:hints.append(dict(id=cat['id'],words=matches[:3]))
-    compact=[{k:c[k] for k in ('id','name','parent_id')} for c in categories]
+    parent_ids = {c.get('parent_id') for c in categories if c.get('parent_id')}
+    by_id_name = {c['id']: c['name'] for c in categories}
+    # Передаём модели только листовые разделы (не имеющие дочерних) с именем родительской ветки
+    leaf_cats = [c for c in categories if c['id'] not in parent_ids] or categories
+    compact=[
+        {'id': c['id'], 'name': c['name'], 'parent': by_id_name.get(c.get('parent_id'), '')}
+        for c in leaf_cats
+    ]
     payload={'title':product['title'][:500],'source_sections':sources,'verified_source_facts':selected_source_facts(product.get('source_facts',[])),'catalog_characteristics':product.get('catalog_facts',[])[:30]}
     web_note=''
     if web_hints:
@@ -208,7 +222,13 @@ async def tick(get_conn,ask,model,classifier,limit=20,pause=0.1,can_ask=None,cur
             from classification_facts import conflicts,explicit_type_evidence
             if chosen and constraint and chosen.get('category_id')!=constraint:
                 chosen['reason']='Предложенный тип не подтверждён характеристиками источника. Нужна проверка администратора.'
-            if chosen and ((constraint and strong and constraint!=strong.category_id) or conflicts(product.get('source_facts',[]))):
+            unanimous_keep = bool(
+                chosen and chosen.get('apply')
+                and strong and strong.category_id == chosen.get('category_id')
+                and strong.category_name == product['category']
+                and (not constraint or constraint == strong.category_id)
+            )
+            if chosen and not unanimous_keep and ((constraint and strong and constraint!=strong.category_id) or conflicts(product.get('source_facts',[]))):
                 chosen['apply']=False
                 chosen['reason']='Название и подтверждённые характеристики противоречат друг другу или источники расходятся. Нужна проверка администратора.'
             import re
