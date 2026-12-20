@@ -1256,7 +1256,6 @@ SULPAK_CATEGORIES = [
     {"name": "Sulpak: 🌬 Кондиционеры", "url": "https://www.sulpak.kz/f/kondicioneriy", "master": "appliances_large"},
     {"name": "Sulpak: ☕️ Кофемашины", "url": "https://www.sulpak.kz/f/kofemashiniy", "master": "appliances_small"},
     {"name": "Sulpak: ♨️ Микроволновые печи", "url": "https://www.sulpak.kz/f/mikrovolnoviye_pechi", "master": "appliances_small"},
-    {"name": "Sulpak: 🔥 Распродажа", "url": "https://www.sulpak.kz/sale/1", "master": "actions"}
 ]
 
 # 6. Мечта (mechta.kz)

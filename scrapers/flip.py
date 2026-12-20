@@ -7,10 +7,15 @@ from scrapers.base import PagedScraper, ScanResult, parse_price
 
 class FlipScraper(PagedScraper):
     SHOP_NAME = 'Flip.kz'
-    PAGE_DELAY_SECONDS = 1.0
+    PAGE_DELAY_SECONDS = 3.5
 
     def _fetch_page(self, category_name, category_url, page):
-        response = requests.get(self.page_url(category_url, page), timeout=30)
+        response = requests.get(
+            self.page_url(category_url, page),
+            headers={"Accept-Language": "ru-RU,ru;q=0.9"},
+            impersonate="chrome124",
+            timeout=30,
+        )
         if response.status_code != 200:
             raise RuntimeError(f'HTTP {response.status_code}')
         return self.parse_page(response.text, category_name, category_url, page)

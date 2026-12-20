@@ -1,5 +1,12 @@
 # 📌 Трекер проекта: KZ Price Hunter
 
+## 20.12.2026 — 6.77.0: Снижение ложных `review` в ИИ-классификаторе, правки Sulpak/Flip.kz и уборка репозитория
+
+- `product_classification.py`: порог автоприменения `0.90` (без конфликтов); разрешён уверенный (`>= 0.95`) перенос в другую корневую ветку при сохранении запрета на обобщение внутри той же ветки.
+- `config.py`: убрана битая категория `Sulpak: 🔥 Распродажа` (`HTTP 400`).
+- `scrapers/flip.py`: `PAGE_DELAY_SECONDS = 3.5`, `impersonate="chrome124"`.
+- 82 архивных `.bundle`-файла перенесены в `backups/old-bundles/`.
+
 ## 20.12.2026 — 6.76.0: Закрытие старых маршрутов `/dashboard` и `/monitoring`, ускорение разбора каталога и защита SearXNG от Brave 429
 
 - `web/server.py`: `/dashboard` → 302 `/admin` (админ) или `/`; `/monitoring` → 302 `/admin#monitoringTool` (админ) или `/`; `/?mode=legacy|classic` больше не отдаёт `index.html`.

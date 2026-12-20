@@ -37,10 +37,14 @@ def decision(answer,categories,current,rule=None):
     target=by_id.get(cid) if isinstance(cid,str) else None
     explained=isinstance(answer.get('reason'),str) and bool(answer['reason'].strip())
     reason=answer['reason'].strip()[:240] if explained else 'Помощник предложил раздел без пояснения. Нужна проверка.'
-    apply=bool(target and confidence>=0.95 and explained)
+    apply=bool(target and confidence>=0.90 and explained)
     existing=next((c for c in categories if c['name']==current),None)
     if target and target['parent_id'] is None and existing and existing['parent_id']:
-        apply=False;reason='Предложен слишком общий раздел. Нужна проверка администратора.'
+        # Запрещаем обобщение внутри той же ветки (например, Смартфоны -> Электроника),
+        # но разрешаем уверенный перенос (>=0.95) в другую корневую ветку, если товар попал не туда.
+        same_branch = (existing['parent_id'] == target['id'])
+        if same_branch or confidence < 0.95:
+            apply=False;reason='Предложен слишком общий раздел. Нужна проверка администратора.'
     if target and rule and rule!=cid:
         apply=False;reason='Название и помощник указывают на разные типы. '+reason
     if not target:
