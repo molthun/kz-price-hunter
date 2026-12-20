@@ -427,6 +427,7 @@
                 <th style="text-align:left; padding:6px;">Instagram</th>
                 <th style="text-align:left; padding:6px;">Telegram</th>
                 <th style="text-align:left; padding:6px;">WhatsApp</th>
+                <th style="text-align:left; padding:6px;">Маркетплейсы (через запятую)</th>
                 <th style="padding:6px;"></th>
               </tr>
             </thead>
@@ -1215,8 +1216,9 @@
             <td style="padding:4px;">${inp(s.id, 'bin', s.bin, '12 цифр', 98)}</td>
             <td style="padding:4px;">${inp(s.id, 'legal_name', s.legal_name, 'ТОО ...', 120)}</td>
             <td style="padding:4px;">${inp(s.id, 'instagram', s.instagram, '@handle', 115)}</td>
-            <td style="padding:4px;">${inp(s.id, 'telegram', s.telegram, '@channel', 110)}</td>
-            <td style="padding:4px;">${inp(s.id, 'whatsapp', s.whatsapp, '+7...', 105)}</td>
+            <td style="padding:4px;">${inp(s.id, 'telegram', s.telegram, '@channel', 100)}</td>
+            <td style="padding:4px;">${inp(s.id, 'whatsapp', s.whatsapp, '+7...', 100)}</td>
+            <td style="padding:4px;">${inp(s.id, 'marketplaces', (s.marketplaces || []).join(', '), 'kaspi.kz/..., halyk...', 160)}</td>
             <td style="padding:4px;"><button type="button" class="main" style="padding:4px 10px; font-size:0.8rem;" onclick="saveQuickFill('${escapeHtml(s.id)}', this)">Сохранить</button></td>
           </tr>
         `).join('');

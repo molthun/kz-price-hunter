@@ -2763,12 +2763,19 @@ def _load_sellers_completeness(conn) -> List[Dict[str, Any]]:
         """
     ).fetchall()
     ch_rows = conn.execute(
-        "SELECT seller_id, channel_type, COALESCE(base_url, '') FROM channels WHERE is_active = 1 AND channel_type IN ('instagram', 'telegram', 'whatsapp')"
+        "SELECT seller_id, channel_type, COALESCE(base_url, '') FROM channels WHERE is_active = 1 AND channel_type IN ('instagram', 'telegram', 'whatsapp', 'kaspi', 'halyk', 'forte', 'fortemarket', 'marketplace')"
     ).fetchall()
     ch_map: Dict[str, Dict[str, str]] = {}
+    mp_map: Dict[str, List[str]] = {}
     for sid, ctype, burl in ch_rows:
-        if burl:
+        if not burl:
+            continue
+        if ctype in ("instagram", "telegram", "whatsapp"):
             ch_map.setdefault(sid, {}).setdefault(ctype, burl)
+        else:
+            mp_map.setdefault(sid, [])
+            if burl not in mp_map[sid]:
+                mp_map[sid].append(burl)
 
     out: List[Dict[str, Any]] = []
     for r in rows:
@@ -2777,6 +2784,7 @@ def _load_sellers_completeness(conn) -> List[Dict[str, Any]]:
         ig = chs.get("instagram", "")
         tg = chs.get("telegram", "")
         wa = chs.get("whatsapp", "")
+        mps = mp_map.get(sid, [])
         missing = [
             label for label, val in (
                 ("Сайт", dom), ("Телефон", phone), ("БИН", bin_v),
@@ -2787,6 +2795,7 @@ def _load_sellers_completeness(conn) -> List[Dict[str, Any]]:
             "id": sid, "slug": slug, "name": name, "is_active": bool(active),
             "domain": dom, "phone": phone, "bin": bin_v, "legal_name": legal,
             "instagram": ig, "telegram": tg, "whatsapp": wa,
+            "marketplaces": mps,
             "missing": missing,
         })
     return out
@@ -2852,6 +2861,32 @@ async def admin_seller_quick_fill_handler(request):
                     "INSERT OR IGNORE INTO channels (id, seller_id, channel_type, name, external_store_id, base_url, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
                     (cid, seller_id, ctype, f"{row[1]} ({ctype})", ext, raw_url, now),
                 )
+
+        # Поддержка любого количества ссылок на витрины маркетплейсов (через запятую или перенос строки)
+        raw_mp = body.get("marketplaces")
+        if raw_mp is not None:
+            if isinstance(raw_mp, list):
+                mp_links = [str(u).strip() for u in raw_mp if str(u).strip()]
+            else:
+                mp_links = [u.strip() for u in str(raw_mp).replace(",", "\n").splitlines() if u.strip()]
+            for mp_url in mp_links:
+                if not mp_url.startswith(("http://", "https://")):
+                    mp_url = "https://" + mp_url.lstrip("/")
+                low = mp_url.lower()
+                if "kaspi.kz" in low:
+                    mtype = "kaspi"
+                elif "halykmarket.kz" in low:
+                    mtype = "halyk"
+                elif "forte.kz" in low:
+                    mtype = "forte"
+                else:
+                    mtype = "marketplace"
+                ext = mp_url.rstrip("/").split("/")[-1][:80]
+                cid = "chan_" + hashlib.sha256(f"{seller_id}:{mtype}:{mp_url}".encode("utf-8")).hexdigest()[:16]
+                conn.execute(
+                    "INSERT OR IGNORE INTO channels (id, seller_id, channel_type, name, external_store_id, base_url, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+                    (cid, seller_id, mtype, f"{row[1]} ({mtype})", ext, mp_url, now),
+                )
         conn.commit()
         return {"seller_id": seller_id}
 
@@ -2873,11 +2908,12 @@ async def admin_sellers_export_csv_handler(request):
     buf = io.StringIO()
     buf.write("\ufeff")
     w = csv.writer(buf, delimiter=";")
-    w.writerow(["ID", "Slug", "Магазин", "Сайт", "Телефон", "БИН", "Юрлицо", "Instagram", "Telegram", "WhatsApp", "Не заполнено"])
+    w.writerow(["ID", "Slug", "Магазин", "Сайт", "Телефон", "БИН", "Юрлицо", "Instagram", "Telegram", "WhatsApp", "Маркетплейсы", "Не заполнено"])
     for x in items:
         w.writerow([
             x["id"], x["slug"], x["name"], x["domain"], x["phone"],
             x["bin"], x["legal_name"], x["instagram"], x["telegram"], x["whatsapp"],
+            ", ".join(x.get("marketplaces") or []),
             ", ".join(x["missing"]),
         ])
     return web.Response(
