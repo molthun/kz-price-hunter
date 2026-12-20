@@ -56,8 +56,23 @@ def decision(answer,categories,current,rule=None):
         apply=False;reason='Название и помощник указывают на разные типы. '+reason
     if not target:
         apply=False;reason='Нет уверенного подходящего раздела. '+reason
-    # Suggestions create no taxonomy/site code until an administrator explicitly accepts them.
+    # Если товар уже лежит в валидной листовой подкатегории от магазина и правило не указывает на другой раздел,
+    # то неуверенность ИИ (null или conf < 0.45 без предложения нового раздела) не должна засорять ручной review.
     suggestion=str(answer.get('proposed_category_name') or '').strip()[:80]
+    if (
+        not apply
+        and existing
+        and existing.get('parent_id')
+        and (not rule or rule == existing['id'])
+        and not suggestion
+        and (not target or confidence < 0.45)
+    ):
+        target = existing
+        cid = existing['id']
+        apply = True
+        confidence = max(confidence, 0.85)
+        reason = 'Сохранена текущая подкатегория магазина (помощник не нашёл более точной)'
+    # Suggestions create no taxonomy/site code until an administrator explicitly accepts them.
     parent=answer.get('proposed_parent_id')
     fields=[]
     if isinstance(answer.get('fields'),list):
@@ -91,7 +106,12 @@ def prompt(product,categories,sources,web_hints=None):
     # Передаём модели только листовые разделы (не имеющие дочерних) с именем родительской ветки
     leaf_cats = [c for c in categories if c['id'] not in parent_ids] or categories
     compact=[
-        {'id': c['id'], 'name': c['name'], 'parent': by_id_name.get(c.get('parent_id'), '')}
+        {
+            'id': c['id'],
+            'name': c['name'],
+            'parent': by_id_name.get(c.get('parent_id'), ''),
+            'examples': ', '.join(a for a in (c.get('aliases') or [])[:4] if isinstance(a, str))[:90],
+        }
         for c in leaf_cats
     ]
     payload={'title':product['title'][:500],'source_sections':sources,'verified_source_facts':selected_source_facts(product.get('source_facts',[])),'catalog_characteristics':product.get('catalog_facts',[])[:30]}
