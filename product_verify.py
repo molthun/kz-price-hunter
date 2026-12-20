@@ -58,9 +58,33 @@ def _norm_sku(fields: Optional[Dict[str, Any]]) -> str:
     return cleaned if len(cleaned) >= 5 and re.search(r"\d", cleaned) else ""
 
 
-def _has_identical_sku(fields_a: Optional[Dict[str, Any]], fields_b: Optional[Dict[str, Any]]) -> bool:
+_ARTICLE_TOKEN_RE = re.compile(r"(?<![A-Za-zА-Яа-я0-9])([A-Za-zА-Яа-я]{1,5}[-/]?\d{3,}[A-Za-zА-Яа-я0-9-]*)(?![A-Za-zА-Яа-я0-9])")
+
+
+def _extract_title_articles(title: str) -> set[str]:
+    out: set[str] = set()
+    for m in _ARTICLE_TOKEN_RE.finditer(title or ""):
+        tok = re.sub(r"[^A-Za-zА-Яа-я0-9]", "", m.group(1)).upper()
+        if len(tok) >= 5 and not re.match(r"^(?:GB|TB|MB|MHZ|GHZ|MAH|W|V|MM|CM|KG|ML)\d*$", tok):
+            out.add(tok)
+    return out
+
+
+def _has_identical_sku(
+    fields_a: Optional[Dict[str, Any]],
+    fields_b: Optional[Dict[str, Any]],
+    title_a: str = "",
+    title_b: str = "",
+) -> bool:
     sa, sb = _norm_sku(fields_a), _norm_sku(fields_b)
-    return bool(sa and sb and sa == sb)
+    if sa and sb and sa == sb:
+        return True
+    if title_a and title_b:
+        arts_a = _extract_title_articles(title_a)
+        arts_b = _extract_title_articles(title_b)
+        if arts_a and arts_b and (arts_a & arts_b) and not (arts_a ^ arts_b):
+            return True
+    return False
 
 
 def _is_hard_deterministic_conflict(
@@ -71,9 +95,14 @@ def _is_hard_deterministic_conflict(
     """Явный детерминированный конфликт (разный артикул, ревизия, объём памяти), который не требует
     тратить SearXNG и GPU — сразу «разные» (с защитой от округления диагонали мониторов 23.8" ≈ 24")."""
     import product_key
+    prefix = (reason or "").split(":", 1)[0].strip().lower()
+    # Если оба названия содержат явные непересекающиеся заводские артикулы (K9375 vs K9376, A48610 vs A629421, 2439 vs 2468)
+    arts_a = _extract_title_articles(title_a)
+    arts_b = _extract_title_articles(title_b)
+    if prefix == "incompatible_article" and arts_a and arts_b and not (arts_a & arts_b):
+        return True
     if not product_key.identities_conflict([(title_a, fields_a, key_a)], [(title_b, fields_b, key_b)]):
         return False
-    prefix = (reason or "").split(":", 1)[0].strip().lower()
     if prefix in ("incompatible_article", "revision_conflict"):
         return True
     # Проверка на явный конфликт объёма памяти/накопителя (ГБ/ТБ) при совпадении модели
@@ -220,7 +249,7 @@ async def verify_pair(title_a: str, fields_a: Dict[str, Any], title_b: str, fiel
     if not urls:
         return {"decision": UNKNOWN, "reason": "поиск ничего не нашёл", "queries": queries, "transient": False}
     reply = await ask(build_prompt(title_a, title_b, results))
-    same_sku = _has_identical_sku(fields_a, fields_b)
+    same_sku = _has_identical_sku(fields_a, fields_b, title_a, title_b)
     verdict = parse_verdict(reply, urls, min_confidence, allow_same_without_evidence=same_sku)
     verdict["queries"] = queries
     # Модель выключена («AI выкл», игра), занята или не ответила — это не «нет оснований», а временный отказ
@@ -371,6 +400,19 @@ async def process_disputed_queue_tick(
         search_base=search_base, ask=ask, daily_limit=daily_limit,
         model=model, min_interval=min_interval, min_confidence=min_confidence,
     )
+    # Если пара уже несколько раз не нашла выдачу (или «нечего искать»), спрашиваем локальный ИИ
+    # только на предмет очевидного DIFFERENT («джемпер vs толстовка», «кофр vs мешок»); SAME без выдачи запрещён.
+    if (
+        verdict.get("decision") == UNKNOWN
+        and not verdict.get("transient")
+        and int(item.get("attempts") or 0) >= 2
+        and (verdict.get("reason") in ("нечего искать: нет ни артикула, ни бренда с моделью", "поиск ничего не нашёл"))
+    ):
+        reply_only = await ask(build_prompt(title_a, title_b, {}))
+        v_only = parse_verdict(reply_only, [], min_confidence=max(min_confidence, 0.85))
+        if v_only.get("decision") == DIFFERENT:
+            verdict = {**v_only, "queries": verdict.get("queries") or [], "title_only": True}
+            database.save_pair_verdict(ph, title_a, title_b, verdict, model)
     decision = verdict.get("decision")
     if database.get_disputed_pair_status(ph) != "pending":
         # Пока шла проверка, пару решил оператор: его решение не переписывается (аудит MM-03)
