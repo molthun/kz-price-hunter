@@ -7351,8 +7351,8 @@
         <div class="profile-card" id="profileSizesCard">
           <div class="profile-section-header">
             <div>
-              <h2 class="profile-section-title">👟 Мои размеры и семья</h2>
-              <div class="profile-section-desc">Подсвечивает ваши размеры и размеры семьи в карточках обуви, одежды и детских товаров</div>
+              <h2 class="profile-section-title">👟 Мои размеры</h2>
+              <div class="profile-section-desc">Подсвечивает подходящие размеры в карточках обуви и одежды и включает быстрый фильтр</div>
             </div>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
@@ -7421,7 +7421,7 @@
           </details>
           <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color);">
             <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-              <span style="font-size:0.86rem; font-weight:700; color:var(--text-main);">👨‍👩‍👧‍👦 Семья и дети (до 15 профилей)</span>
+              <span style="font-size:0.86rem; font-weight:700; color:var(--text-main);">👥 Размеры для близких</span>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button type="button" class="btn-outline" style="padding:5px 11px; font-size:0.8rem; border-radius:8px; cursor:pointer;" onclick="addFamilySizeProfile('child')">➕ Добавить ребёнка</button>
                 <button type="button" class="btn-outline" style="padding:5px 11px; font-size:0.8rem; border-radius:8px; cursor:pointer;" onclick="addFamilySizeProfile('adult')">➕ Добавить взрослого</button>
@@ -8599,7 +8599,7 @@
       if (!box) return;
       const fam = getUserSizes().family || [];
       if (!fam.length) {
-        box.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted);">Никого не добавлено — если покупаете только для себя, ничего лишнего заполнять не нужно.</div>';
+        box.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted);">Если покупаете только себе — оставьте пустым. Можно добавить размеры супруга, детей или родителей.</div>';
         return;
       }
       const kidShoes = [17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39];
