@@ -7834,6 +7834,103 @@ async def channel_sync_background_worker(app):
             break
 
 
+async def browse_cache_warmer_worker(app):
+    """Фоновый прогрев кэша популярных вкладок каталога, чтобы переходы открывались мгновенно."""
+    import local_search
+    try:
+        await asyncio.sleep(5)
+    except asyncio.CancelledError:
+        return
+
+    warm_presets = [
+        {},
+        {"condition": "OPEN_BOX"},
+        {"condition": "USED"},
+        {"installment": True},
+        {"category": "electronics"},
+        {"category": "appliances"},
+        {"category": "clothing"},
+        {"category": "home"},
+        {"category": "food"},
+        {"category": "kids"},
+        {"category": "beauty"},
+        {"category": "sport"},
+        {"category": "auto"},
+        {"category": "pets"},
+        {"category": "jewelry"},
+    ]
+    warm_cities = ["Астана", "Алматы", None]
+
+    while True:
+        try:
+            cache = app.get("search_browse_cache")
+            if cache is not None:
+                warmed = 0
+                use_local = local_search.enabled()
+                for city in warm_cities:
+                    for preset in warm_presets:
+                        args = dict(
+                            query="",
+                            city=city,
+                            condition=preset.get("condition"),
+                            channel_type=None,
+                            seller_type=None,
+                            seller_id=None,
+                            installment=preset.get("installment"),
+                            gift=None,
+                            in_stock=None,
+                            delivery=None,
+                            min_price=None,
+                            max_price=None,
+                            sort_by="relevance",
+                            limit=20,
+                            page=1,
+                            offset=None,
+                            category=preset.get("category"),
+                            brand=None,
+                            model=None,
+                            kind=None,
+                            attributes={},
+                        )
+                        sig = json.dumps(
+                            [
+                                "", city, args["condition"], None, None, None,
+                                args["category"], None, None, None, None, args["installment"], None, None,
+                                None, None, "relevance", 20, 1, None, {},
+                            ],
+                            ensure_ascii=False, sort_keys=True,
+                        )
+                        try:
+                            if use_local:
+                                data = await asyncio.to_thread(
+                                    local_search.search_sync, args, {"corrected_query": None}, {}
+                                )
+                            else:
+                                resp = await asyncio.to_thread(_run_search_v2_sync, **args)
+                                data = resp.to_dict()
+                                data["search_phase"] = "final"
+                                data["ai_pending"] = False
+                                data["recovery_actions"] = list(getattr(resp, "recovery_actions", []) or [])
+                            if isinstance(data, dict) and data.get("outcome") != "ERROR":
+                                cache[sig] = data
+                                warmed += 1
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception:
+                            pass
+                        await asyncio.sleep(0.25)
+                if warmed:
+                    print(f"[BrowseCache] ⚡ Прогрето вкладок каталога в фоне: {warmed}")
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:
+            print(f"[BrowseCache] ⚠️ Ошибка фонового прогрева: {exc}")
+        try:
+            await asyncio.sleep(SEARCH_BROWSE_WARM_INTERVAL_SECONDS)
+        except asyncio.CancelledError:
+            return
+
+
 async def background_tasks(app):
     from queue_service import product_queue
     await product_queue.initialize()
@@ -7856,6 +7953,7 @@ async def background_tasks(app):
         asyncio.create_task(family_refresh_background_worker(app)),
         asyncio.create_task(freshness_reaper_background_worker(app)),
         asyncio.create_task(notification_worker()),
+        asyncio.create_task(browse_cache_warmer_worker(app)),
         asyncio.create_task(run_telegram_bot_task()),
     ]
     import local_search
@@ -7903,6 +8001,8 @@ async def gzip_middleware(request, handler):
 # сбрасываются после обхода, смены порогов и разбора алертов — счётчики не должны
 # застывать на время жизни кэша. Прогресс обхода (scan_state) не кэшируется.
 STATS_CACHE_TTL_SECONDS = 30
+SEARCH_BROWSE_CACHE_TTL_SECONDS = 300
+SEARCH_BROWSE_WARM_INTERVAL_SECONDS = 180
 # BoundedTTLCache наследует MutableMapping (не hashable), поэтому храним слабые ссылки
 # списком: приложение может быть создано и закрыто много раз (тесты), кэш не утекает.
 _stats_caches = []
@@ -8051,7 +8151,7 @@ def create_app():
     app.on_startup.append(_init_thread_pool)
     app["stats_cache"] = BoundedTTLCache(maxsize=128, ttl=STATS_CACHE_TTL_SECONDS)
     _register_stats_cache(app["stats_cache"])
-    app["search_browse_cache"] = BoundedTTLCache(maxsize=256, ttl=STATS_CACHE_TTL_SECONDS)
+    app["search_browse_cache"] = BoundedTTLCache(maxsize=512, ttl=SEARCH_BROWSE_CACHE_TTL_SECONDS)
     _register_stats_cache(app["search_browse_cache"])
     if ALLOW_DEV_LOGIN:
         print("[Auth] 🧑‍💻 Вход разработчика включен (локальный запуск): кнопка «Вход разработчика» в шапке, права администратора")
