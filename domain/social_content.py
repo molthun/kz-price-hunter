@@ -140,6 +140,14 @@ class ExtractedOfferCandidate:
     quantity: Optional[float] = None
     unit: Optional[str] = None
     size_or_volume: Optional[str] = None
+    # IG-17: структурированная идентичность комплектации/варианта (модель, RAM, память, SIM, цвет, регион)
+    variant_key: Optional[str] = None
+    model_header: Optional[str] = None
+    storage: Optional[str] = None
+    ram: Optional[str] = None
+    sim_config: Optional[str] = None
+    color: Optional[str] = None
+    region_or_kit: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -245,7 +253,10 @@ def strip_unit_price(text: str) -> str:
 
 
 def candidate_identity(candidate: "ExtractedOfferCandidate") -> Tuple[str, float]:
-    return extract_canonical_key(candidate.raw_title) or candidate.raw_title.strip().lower(), round(candidate.price, 2)
+    base_key = extract_canonical_key(candidate.raw_title) or candidate.raw_title.strip().lower()
+    if candidate.variant_key:
+        base_key = f"{base_key}|v:{candidate.variant_key.strip().lower()}"
+    return base_key, round(candidate.price, 2)
 
 
 def merge_offer_candidates(base: List["ExtractedOfferCandidate"],
@@ -483,6 +494,13 @@ class SocialContentExtractor:
                         confidence=it.confidence,
                         expires_at=default_expires,
                         raw_snippet=it.raw_line,
+                        variant_key=it.variant_key(),
+                        model_header=it.model_header or None,
+                        storage=it.storage,
+                        ram=it.ram,
+                        sim_config=it.sim_config,
+                        color=it.color,
+                        region_or_kit=it.region_or_kit,
                     )
                 )
             return candidates

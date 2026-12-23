@@ -850,6 +850,262 @@ class TestInstagramBusinessDiscoveryAndHonestFreshness(unittest.TestCase):
         self.assertEqual(float(rows[0]["price"]), 770000.0)
         db.close()
 
+    def test_ig17_minimal_sim_and_color_variants_do_not_overwrite_price(self):
+        """IG-17 (P0): SIM+eSIM (770 000) и eSIM (730 000) сохраняются как 2 разных предложения без подмены цены."""
+        import json
+        import sqlite3
+        from types import SimpleNamespace
+        from domain.social_connector import FetchedPost, SocialPlatform
+        from repositories import init_schema_v2
+        from repositories.social_source_repo import SocialSourceRepository
+        import social_ingest
+
+        caption = (
+            "Друзья, поступление iPhone 18 серии:\n"
+            "SIM+eSIM:\n"
+            "18 Pro\n"
+            "256GB — 770 000 тг\n"
+            "(Silver)\n"
+            "256GB — 770 000 тг\n"
+            "(Burgundy)\n"
+            "eSIM:\n"
+            "18 Pro\n"
+            "256GB — 730 000 тг\n"
+            "(Silver)\n"
+        )
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        init_schema_v2(db)
+        src = SocialSourceRepository(db).add_source(
+            platform=SocialPlatform.INSTAGRAM,
+            handle="mobilnik_astana",
+            url="https://instagram.com/mobilnik_astana",
+            seller_id="seller_self_65d8db6611",
+            channel_id="chan_self_65d8db6611_instagram_mobilnik_astana",
+        )
+        post = FetchedPost(
+            post_id="IG17_MIN",
+            text=caption,
+            media_urls=[],
+            published_at="2026-12-23T10:00:00+00:00",
+            platform=SocialPlatform.INSTAGRAM,
+            channel_handle="mobilnik_astana",
+            post_url="https://www.instagram.com/p/IG17_MIN/",
+        )
+        res = social_ingest.ingest_source(
+            src,
+            connector=SimpleNamespace(fetch=lambda _h: [post]),
+            conn=db,
+            now_iso="2026-12-23T11:00:00+00:00",
+        )
+        self.assertEqual(res.offers, 3)
+
+        rows = db.execute("SELECT id, product_id, price, old_price, raw_payload_json FROM offers WHERE is_active = 1").fetchall()
+        self.assertEqual(len(rows), 3)
+        by_variant = {}
+        for r in rows:
+            payload = json.loads(r["raw_payload_json"] or "{}")
+            v = payload.get("variant") or {}
+            by_variant[(v.get("sim_config"), v.get("color"))] = (float(r["price"]), r["old_price"])
+
+        self.assertEqual(by_variant[("SIM+eSIM", "Silver")], (770000.0, None))
+        self.assertEqual(by_variant[("SIM+eSIM", "Burgundy")], (770000.0, None))
+        self.assertEqual(by_variant[("eSIM", "Silver")], (730000.0, None))
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0], 3)
+        db.close()
+
+    def test_ig17_full_32_line_ingest_preserves_all_variants_history_and_order_invariance(self):
+        """IG-17 (P0): Полный 32-строчный прайс через ingest_source(): 32 offers, 32 history,
+        идемпотентность, точечное обновление 1 цены, независимость от порядка строк."""
+        import json
+        import sqlite3
+        from types import SimpleNamespace
+        from domain.social_connector import FetchedPost, SocialPlatform
+        from repositories import init_schema_v2
+        from repositories.social_source_repo import SocialSourceRepository
+        import social_ingest
+
+        sim_esim_rows = [
+            ("18 Pro", "256gb-770.000тг.", "(Silver,Glacier,Black)", "256GB", "Silver / Glacier / Black", 770000.0),
+            ("18 Pro", "256gb-770.000тг.", "(Burgundy)", "256GB", "Burgundy", 770000.0),
+            ("18 Pro", "512gb-910.000тг.", "(Silver,Glacier)", "512GB", "Silver / Glacier", 910000.0),
+            ("18 Pro", "512gb-910.000тг.", "(Black,Burgundy)", "512GB", "Black / Burgundy", 910000.0),
+            ("18 Pro", "1tb-1.080.000тг.", "(Silver)", "1TB", "Silver", 1080000.0),
+            ("18 Pro", "1tb-1.090.000тг.", "(Glacier)", "1TB", "Glacier", 1090000.0),
+            ("18 Pro", "1tb-1.100.000тг.", "(Black)", "1TB", "Black", 1100000.0),
+            ("18 Pro", "1tb-1.140.000тг.", "(Burgundy)", "1TB", "Burgundy", 1140000.0),
+            ("18 Pro Max", "256gb-850.000тг.", "(Silver,Glacier)", "256GB", "Silver / Glacier", 850000.0),
+            ("18 Pro Max", "256gb-850.000тг.", "(Black,Burgundy)", "256GB", "Black / Burgundy", 850000.0),
+            ("18 Pro Max", "256gb-910.000тг.", "(Cosmic Orange)", "256GB", "Cosmic Orange", 910000.0),
+            ("18 Pro Max", "512gb-980.000тг.", "(Silver)", "512GB", "Silver", 980000.0),
+            ("18 Pro Max", "512gb-990.000тг.", "(Glacier)", "512GB", "Glacier", 990000.0),
+            ("18 Pro Max", "512gb-1.010.000тг.", "(Burgundy)", "512GB", "Burgundy", 1010000.0),
+            ("18 Pro Max", "1tb-1.140.000тг.", "(Silver,Black)", "1TB", "Silver / Black", 1140000.0),
+            ("18 Pro Max", "1tb-1.140.000тг.", "(Glacier,Burgundy)", "1TB", "Glacier / Burgundy", 1140000.0),
+        ]
+        esim_rows = [
+            ("18 Pro", "256gb-730.000тг.", "(Silver,Glacier)", "256GB", "Silver / Glacier", 730000.0),
+            ("18 Pro", "256gb-730.000тг.", "(Black,Burgundy)", "256GB", "Black / Burgundy", 730000.0),
+            ("18 Pro", "256gb-740.000тг.", "(Silver)", "256GB", "Silver", 740000.0),
+            ("18 Pro", "512gb-880.000тг.", "(Glacier)", "512GB", "Glacier", 880000.0),
+            ("18 Pro", "512gb-890.000тг.", "(Burgundy)", "512GB", "Burgundy", 890000.0),
+            ("18 Pro", "512gb-910.000тг.", "(Black)", "512GB", "Black", 910000.0),
+            ("18 Pro", "1tb-1.050.000тг.", "(Silver,Black)", "1TB", "Silver / Black", 1050000.0),
+            ("18 Pro", "1tb-1.060.000тг.", "(Glacier,Burgundy)", "1TB", "Glacier / Burgundy", 1060000.0),
+            ("18 Pro Max", "256gb-810.000тг.", "(Silver)", "256GB", "Silver", 810000.0),
+            ("18 Pro Max", "256gb-820.000тг.", "(Glacier)", "256GB", "Glacier", 820000.0),
+            ("18 Pro Max", "256gb-830.000тг.", "(Burgundy)", "256GB", "Burgundy", 830000.0),
+            ("18 Pro Max", "512gb-940.000тг.", "(Silver,Black)", "512GB", "Silver / Black", 940000.0),
+            ("18 Pro Max", "512gb-950.000тг.", "(Glacier,Burgundy)", "512GB", "Glacier / Burgundy", 950000.0),
+            ("18 Pro Max", "1tb-1.110.000тг.", "(Silver)", "1TB", "Silver", 1110000.0),
+            ("18 Pro Max", "1tb-1.120.000тг.", "(Glacier)", "1TB", "Glacier", 1120000.0),
+            ("18 Pro Max", "1tb-1.140.000тг.", "(Burgundy)", "1TB", "Burgundy", 1140000.0),
+        ]
+
+        def build_caption(groups):
+            lines = ["Друзья, поступление iPhone 18 серии! Астана", ""]
+            for sim_hdr, rows in groups:
+                lines.append(sim_hdr)
+                lines.append("")
+                prev_m = None
+                for short_m, price_ln, color_ln, *_ in rows:
+                    if short_m != prev_m:
+                        lines.append(short_m)
+                        prev_m = short_m
+                    lines.append(price_ln)
+                    lines.append(color_ln)
+                lines.append("")
+            return "\n".join(lines)
+
+        caption_v1 = build_caption([
+            ("С поддержкой физической сим-карты+e-sim, по цене:", sim_esim_rows),
+            ("Без физической сим-карты,только e-sim+e-sim, по цене:", esim_rows),
+        ])
+
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        init_schema_v2(db)
+        src = SocialSourceRepository(db).add_source(
+            platform=SocialPlatform.INSTAGRAM,
+            handle="mobilnik_astana",
+            url="https://instagram.com/mobilnik_astana",
+            seller_id="seller_self_65d8db6611",
+            channel_id="chan_self_65d8db6611_instagram_mobilnik_astana",
+        )
+
+        post_v1 = FetchedPost(
+            post_id="IG17_CTRL_32",
+            text=caption_v1,
+            media_urls=[],
+            published_at="2026-12-23T10:00:00+00:00",
+            platform=SocialPlatform.INSTAGRAM,
+            channel_handle="mobilnik_astana",
+            post_url="https://www.instagram.com/p/IG17_CTRL_32/",
+        )
+
+        # 1. Первичный импорт: 32 offers, 32 offer_price_history, без искусственного размножения canonical_products
+        r1 = social_ingest.ingest_source(
+            src,
+            connector=SimpleNamespace(fetch=lambda _h: [post_v1]),
+            conn=db,
+            now_iso="2026-12-23T11:00:00+00:00",
+        )
+        self.assertEqual(r1.offers, 32)
+        offers_v1 = db.execute(
+            "SELECT id, product_id, external_sku, price, old_price, raw_payload_json FROM offers WHERE is_active = 1"
+        ).fetchall()
+        self.assertEqual(len(offers_v1), 32)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0], 32)
+        canonical_cnt = db.execute("SELECT COUNT(*) FROM canonical_products").fetchone()[0]
+        self.assertGreaterEqual(canonical_cnt, 6)
+        self.assertLess(canonical_cnt, 32)
+
+        sku_to_id_v1 = {}
+        sim_counts = {"SIM+eSIM": 0, "eSIM": 0}
+        for row in offers_v1:
+            self.assertIsNone(row["old_price"])
+            payload = json.loads(row["raw_payload_json"] or "{}")
+            v = payload.get("variant") or {}
+            sim_counts[v.get("sim_config")] += 1
+            sku_to_id_v1[row["external_sku"]] = row["id"]
+        self.assertEqual(sim_counts, {"SIM+eSIM": 16, "eSIM": 16})
+
+        # 2. Повторный импорт того же поста: без дублей и без лишней истории
+        r2 = social_ingest.ingest_source(
+            src,
+            connector=SimpleNamespace(fetch=lambda _h: [post_v1]),
+            conn=db,
+            now_iso="2026-12-23T12:00:00+00:00",
+        )
+        self.assertEqual(r2.unchanged, 1)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offers WHERE is_active = 1").fetchone()[0], 32)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0], 32)
+
+        # 3. Изменение цены ТОЛЬКО одной комплектации (SIM+eSIM 18 Pro 256GB Burgundy: 770k -> 755k)
+        sim_esim_edited = list(sim_esim_rows)
+        sim_esim_edited[1] = ("18 Pro", "256gb-755.000тг.", "(Burgundy)", "256GB", "Burgundy", 755000.0)
+        caption_v2 = build_caption([
+            ("С поддержкой физической сим-карты+e-sim, по цене:", sim_esim_edited),
+            ("Без физической сим-карты,только e-sim+e-sim, по цене:", esim_rows),
+        ])
+        post_v2 = FetchedPost(
+            post_id="IG17_CTRL_32",
+            text=caption_v2,
+            media_urls=[],
+            published_at="2026-12-23T10:00:00+00:00",
+            platform=SocialPlatform.INSTAGRAM,
+            channel_handle="mobilnik_astana",
+            post_url="https://www.instagram.com/p/IG17_CTRL_32/",
+        )
+        r3 = social_ingest.ingest_source(
+            src,
+            connector=SimpleNamespace(fetch=lambda _h: [post_v2]),
+            conn=db,
+            now_iso="2026-12-23T13:00:00+00:00",
+        )
+        self.assertEqual(r3.updated, 1)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offers WHERE is_active = 1").fetchone()[0], 32)
+        # Ровно 1 новая запись истории для изменившейся комплектации (32 + 1 = 33)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0], 33)
+        # Проверяем, что изменилась только Burgundy SIM+eSIM 256GB, а Silver/Glacier/Black SIM+eSIM осталась 770 000
+        offers_v2 = db.execute("SELECT id, external_sku, price, old_price, raw_payload_json FROM offers WHERE is_active = 1").fetchall()
+        for row in offers_v2:
+            self.assertEqual(row["id"], sku_to_id_v1[row["external_sku"]])
+            self.assertIsNone(row["old_price"])
+            v = (json.loads(row["raw_payload_json"] or "{}")).get("variant") or {}
+            if v.get("model_header") == "iPhone 18 Pro" and v.get("storage") == "256GB" and v.get("sim_config") == "SIM+eSIM":
+                if v.get("color") == "Burgundy":
+                    self.assertEqual(float(row["price"]), 755000.0)
+                elif v.get("color") == "Silver / Glacier / Black":
+                    self.assertEqual(float(row["price"]), 770000.0)
+
+        # 4. Перестановка порядка блоков и моделей в публикации не меняет external_sku и offer.id
+        caption_reordered = build_caption([
+            ("Без физической сим-карты,только e-sim+e-sim, по цене:", list(reversed(esim_rows))),
+            ("С поддержкой физической сим-карты+e-sim, по цене:", list(reversed(sim_esim_edited))),
+        ])
+        post_v3 = FetchedPost(
+            post_id="IG17_CTRL_32",
+            text=caption_reordered,
+            media_urls=[],
+            published_at="2026-12-23T10:00:00+00:00",
+            platform=SocialPlatform.INSTAGRAM,
+            channel_handle="mobilnik_astana",
+            post_url="https://www.instagram.com/p/IG17_CTRL_32/",
+        )
+        social_ingest.ingest_source(
+            src,
+            connector=SimpleNamespace(fetch=lambda _h: [post_v3]),
+            conn=db,
+            now_iso="2026-12-23T14:00:00+00:00",
+        )
+        offers_v3 = db.execute("SELECT id, external_sku FROM offers WHERE is_active = 1").fetchall()
+        self.assertEqual(len(offers_v3), 32)
+        self.assertEqual({r["external_sku"]: r["id"] for r in offers_v3}, sku_to_id_v1)
+        # Цены не менялись — лишней истории не добавилось
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0], 33)
+        db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

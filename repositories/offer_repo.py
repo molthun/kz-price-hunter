@@ -142,8 +142,17 @@ class OfferRepository(BaseRepository):
         )
         return Offer.from_row(row) if row else None
 
-    def find_social_line(self, channel_id: str, product_id: str, city: str, condition: str) -> Optional[Offer]:
-        """Предложение соцсети того же канала, товара, города и состояния, в том числе неактивное."""
+    def find_social_line(
+        self,
+        channel_id: str,
+        product_id: str,
+        city: str,
+        condition: str,
+        external_sku: Optional[str] = None,
+    ) -> Optional[Offer]:
+        """Предложение соцсети того же канала, товара, города и состояния (и варианта, если задан external_sku)."""
+        if external_sku:
+            return self.get_by_channel_sku(channel_id, external_sku)
         row = self.fetchone(
             """SELECT * FROM offers
                WHERE channel_id = ? AND product_id = ? AND city = ? AND condition = ? AND external_sku LIKE 'SOC-%'

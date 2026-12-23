@@ -120,7 +120,7 @@ def _ingest_source(source: SocialSource,
 
         posts = active_connector.fetch(source.handle)
         result.posts = len(posts)
-        observations = posts_to_observations(posts, source)
+        observations = posts_to_observations(posts, source, observed_at=now_iso)
 
         from domain.social_pipeline import SocialOfferPipeline
         pipeline = SocialOfferPipeline(conn)
@@ -212,7 +212,7 @@ async def ingest_source_async(source: SocialSource,
 
             posts = await asyncio.to_thread(active_connector.fetch, source.handle)
             result.posts = len(posts)
-            observations = posts_to_observations(posts, source)
+            observations = posts_to_observations(posts, source, observed_at=now_iso)
 
             from domain.social_pipeline import SocialOfferPipeline
             pipeline = SocialOfferPipeline(conn)

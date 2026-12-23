@@ -244,18 +244,30 @@ class SocialOfferPipeline:
         """Момент, к которому относится цена: публикация поста, а не его повторный сбор."""
         return observation.published_at or observation.observed_at or utc_now_iso()
 
+    @staticmethod
+    def _candidate_variant_id(cand: ExtractedOfferCandidate) -> str:
+        """Устойчивый ключ варианта предложения (IG-17). Пустой для legacy-кандидатов без variant_key."""
+        vkey = str(getattr(cand, "variant_key", None) or "").strip().lower()
+        return vkey
+
+    @staticmethod
+    def _build_social_sku(product_id: str, city: str, condition: str, variant_id: str = "") -> str:
+        sku_source = f"{product_id}|{city}|{condition}|v:{variant_id}" if variant_id else f"{product_id}|{city}|{condition}"
+        return f"SOC-{hashlib.sha256(sku_source.encode('utf-8')).hexdigest()[:20]}"
+
     def _select_lines(
         self,
         candidates: List[ExtractedOfferCandidate],
     ) -> List[Tuple[ExtractedOfferCandidate, Optional[Dict[str, Any]]]]:
-        """Кандидаты по строкам товар+город+состояние. Одинаковая строка внутри поста — меньшая цена."""
-        lines: Dict[Tuple[str, str, str], Tuple[ExtractedOfferCandidate, Optional[Dict[str, Any]]]] = {}
+        """Кандидаты по строкам товар+город+состояние+вариант (IG-17). Одинаковая комплектация внутри поста — меньшая цена."""
+        lines: Dict[Tuple[str, str, str, str], Tuple[ExtractedOfferCandidate, Optional[Dict[str, Any]]]] = {}
         for cand in candidates:
             if not cand.raw_title or cand.price is None or cand.price <= 0:
                 continue
             basis = cand.price_basis()
             product = self._resolve_canonical_product(cand.raw_title, basis)
-            key = (product.id, cand.city, cand.condition)
+            vkey = self._candidate_variant_id(cand)
+            key = (product.id, cand.city, cand.condition, vkey)
             if key not in lines or cand.price < lines[key][0].price:
                 lines[key] = (cand, basis)
         return list(lines.values())
@@ -309,7 +321,15 @@ class SocialOfferPipeline:
         post_time = self._post_time(observation)
         product, titles, pack = self._product_for(cand.raw_title, basis)
         city, condition = cand.city, cand.condition
-        existing = self.offers.find_social_line(channel_id, product.id, city, condition)
+        variant_id = self._candidate_variant_id(cand)
+        external_sku = self._build_social_sku(product.id, city, condition, variant_id)
+        existing = self.offers.find_social_line(
+            channel_id,
+            product.id,
+            city,
+            condition,
+            external_sku=(external_sku if variant_id else None),
+        )
         old_price = float(cand.old_price) if cand.old_price else None
         price = float(cand.price)
 
@@ -349,16 +369,30 @@ class SocialOfferPipeline:
             if handle and meta.get("platform") == "telegram":
                 url = f"https://t.me/{handle}/{observation.post_id}"
 
-        sku_source = f"{product.id}|{city}|{condition}"
         payload: Dict[str, Any] = {"source_post_id": post_id}
         if basis:
             payload["price_basis"] = {k: basis[k] for k in ("is_unit_price", "quantity", "unit", "pack")}
+        if variant_id:
+            payload["variant_key"] = variant_id
+            payload["variant_title"] = cand.raw_title
+            variant_attrs = {
+                k: v for k, v in {
+                    "model_header": cand.model_header,
+                    "ram": cand.ram,
+                    "storage": cand.storage,
+                    "sim_config": cand.sim_config,
+                    "color": cand.color,
+                    "region_or_kit": cand.region_or_kit,
+                }.items() if v
+            }
+            if variant_attrs:
+                payload["variant"] = variant_attrs
         offer = Offer(
             id=existing.id if existing else f"off_soc_{uuid.uuid4().hex[:12]}",
             product_id=product.id,
             seller_id=seller_id,
             channel_id=channel_id,
-            external_sku=f"SOC-{hashlib.sha256(sku_source.encode('utf-8')).hexdigest()[:20]}",
+            external_sku=external_sku,
             url=url,
             price=price,
             old_price=old_price,

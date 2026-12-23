@@ -3,6 +3,15 @@
 Все значимые изменения проекта документируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/), проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [6.99.7] - 2026-12-23
+
+### Для пользователей
+- 🛡️ **Сохранение всех вариантов и комплектаций товаров при серверном импорте (IG-17, P0):**
+  - В `domain/social_content.py` (`ExtractedOfferCandidate`) передаются `variant_key` и структурированные характеристики (`model_header`, `ram`, `storage`, `sim_config`, `color`, `region_or_kit`), которые также учитываются в `candidate_identity()`.
+  - В `domain/social_pipeline.py` (`_select_lines()`, `_write_line()`, `_build_social_sku()`) и `repositories/offer_repo.py` (`find_social_line()`) идентичность предложения теперь учитывает полный вариант товара (модель, RAM, память, SIM, цветовую группу, регион/комплектацию и состояние) без искусственного размножения канонических карточек и с полной обратной совместимостью для существующих Telegram/Vision-источников.
+  - Исключена подмена цены одной комплектации ценой другой (например, `SIM+eSIM` 770 000 ₸ vs `eSIM` 730 000 ₸) и потеря цветовых групп при одинаковой модели и памяти.
+  - Добавлены интеграционные тесты `test_ig17_minimal_sim_and_color_variants_do_not_overwrite_price` и `test_ig17_full_32_line_ingest_preserves_all_variants_history_and_order_invariance` (32/32 offers и history в SQLite, идемпотентность, точечное обновление 1 цены, независимость от порядка строк).
+
 ## [6.99.6] - 2026-12-23
 
 ### Для пользователей

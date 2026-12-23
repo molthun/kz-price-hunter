@@ -445,12 +445,16 @@ def build_connector(platform: str, http_get: Optional[Callable[..., Any]] = None
     raise ValueError(f"неизвестная платформа: {platform!r}")
 
 
-def posts_to_observations(posts: List[FetchedPost], source: SocialSource) -> List[ContentObservation]:
+def posts_to_observations(
+    posts: List[FetchedPost],
+    source: SocialSource,
+    observed_at: Optional[str] = None,
+) -> List[ContentObservation]:
     """Превращает посты коннектора в ContentObservation с детерминированными id и content_hash."""
     from datetime import datetime, timedelta, timezone
     from domain.instagram_price_parser import compute_post_content_hash
 
-    now = utc_now_iso()
+    now = observed_at or utc_now_iso()
     observations: List[ContentObservation] = []
     for post in posts:
         platform = post.platform or source.platform
