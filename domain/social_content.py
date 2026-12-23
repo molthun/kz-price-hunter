@@ -459,8 +459,10 @@ class SocialContentExtractor:
         global_city = cls._detect_city(raw_text)
         global_condition = cls._detect_condition(raw_text)
 
-        # IG-02: для публикаций Instagram (или многострочных прайсов с заголовками блоков)
-        # используем расширенный парсер InstagramPriceParser с наследованием модели, SIM/eSIM и RU/KZ.
+        # IG-02 / IG-15: для публикаций Instagram результат специализированного текстового парсера
+        # InstagramPriceParser является окончательным (включая пустой список []), чтобы отклонённые
+        # им ложные цены (первый взнос, ежемесячный платёж, рассрочка) не попадали в старый fallback.
+        # Обработка Vision/OCR при этом выполняется независимо в SocialOfferPipeline.
         platform = str((observation.raw_metadata or {}).get("platform") or "").lower()
         if platform == "instagram":
             from domain.instagram_price_parser import InstagramPriceParser
@@ -469,22 +471,21 @@ class SocialContentExtractor:
                 default_city=global_city,
                 default_condition=global_condition,
             )
-            if ig_items:
-                for it in ig_items:
-                    candidates.append(
-                        ExtractedOfferCandidate(
-                            raw_title=it.title,
-                            price=it.price,
-                            old_price=it.old_price,
-                            condition=it.condition,
-                            city=it.city,
-                            availability=it.availability,
-                            confidence=it.confidence,
-                            expires_at=default_expires,
-                            raw_snippet=it.raw_line,
-                        )
+            for it in ig_items:
+                candidates.append(
+                    ExtractedOfferCandidate(
+                        raw_title=it.title,
+                        price=it.price,
+                        old_price=it.old_price,
+                        condition=it.condition,
+                        city=it.city,
+                        availability=it.availability,
+                        confidence=it.confidence,
+                        expires_at=default_expires,
+                        raw_snippet=it.raw_line,
                     )
-                return candidates
+                )
+            return candidates
 
         for line in lines:
             # Skip pure contact or hashtag lines

@@ -698,6 +698,158 @@ class TestInstagramBusinessDiscoveryAndHonestFreshness(unittest.TestCase):
         self.assertTrue(social_ingest._source_is_due(s_due, 6.0, now))
         self.assertTrue(social_ingest._source_is_due(s_never, 6.0, now))
 
+    def test_ig15_server_ingest_rejects_false_prices_and_keeps_vision(self):
+        """IG-15 (P0): Серверный ingest_source() не должен записывать первый взнос и ежемесячный платёж в offers/историю."""
+        import sqlite3
+        from types import SimpleNamespace
+        from domain.social_connector import FetchedPost, SocialPlatform
+        from domain.social_pipeline import SocialOfferPipeline
+        from domain.social_content import ContentObservation
+        from repositories import init_schema_v2
+        from repositories.social_source_repo import SocialSourceRepository
+        import social_ingest
+
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        init_schema_v2(db)
+
+        src = SocialSourceRepository(db).add_source(
+            platform=SocialPlatform.INSTAGRAM,
+            handle="mobilnik_astana",
+            url="https://instagram.com/mobilnik_astana",
+            seller_id="seller_self_65d8db6611",
+            channel_id="chan_self_65d8db6611_instagram_mobilnik_astana",
+        )
+
+        # 1. Только ложные цены (первый взнос 100 000 тг и 32 000 тг в месяц) -> 0 offers, 0 price history
+        false_posts = [
+            FetchedPost(
+                post_id="IG15_DOWN_PAYMENT",
+                text="iPhone 18 Pro 256GB — первый взнос 100 000 тг",
+                media_urls=[],
+                published_at="2026-12-23T10:00:00+00:00",
+                platform=SocialPlatform.INSTAGRAM,
+                channel_handle="mobilnik_astana",
+                post_url="https://www.instagram.com/p/IG15_DOWN_PAYMENT/",
+            ),
+            FetchedPost(
+                post_id="IG15_MONTHLY",
+                text="iPhone 18 Pro 256GB — 32 000 тг в месяц",
+                media_urls=[],
+                published_at="2026-12-23T10:05:00+00:00",
+                platform=SocialPlatform.INSTAGRAM,
+                channel_handle="mobilnik_astana",
+                post_url="https://www.instagram.com/p/IG15_MONTHLY/",
+            ),
+        ]
+        # Предпросмотр тоже должен возвращать 0
+        for fp in false_posts:
+            self.assertEqual(InstagramPriceParser.parse(fp.text), [])
+
+        res_false = social_ingest.ingest_source(
+            src,
+            connector=SimpleNamespace(fetch=lambda _h: false_posts),
+            conn=db,
+            now_iso="2026-12-23T11:00:00+00:00",
+        )
+        self.assertEqual(res_false.offers, 0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offers").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0], 0)
+
+        # 2. Vision/OCR остаётся независимым даже когда текстовый парсер Instagram вернул []
+        obs_vision = ContentObservation(
+            id="obs_ig15_vision",
+            channel_id=src.channel_id,
+            seller_id=src.seller_id,
+            text="iPhone 18 Pro 256GB — первый взнос 100 000 тг",
+            raw_metadata={
+                "platform": "instagram",
+                "post_url": "https://www.instagram.com/p/IG15_VISION/",
+                "vision_items": [
+                    {
+                        "title": "iPhone 18 Pro 256GB Silver",
+                        "price": 770000,
+                        "currency": "KZT",
+                        "city": "Астана",
+                        "confidence": 0.95,
+                    }
+                ],
+            },
+            post_id="IG15_VISION",
+            observed_at="2026-12-23T11:10:00+00:00",
+            expires_at="2026-12-30T11:10:00+00:00",
+        )
+        pipeline = SocialOfferPipeline(db)
+        vision_offers = pipeline.process_observation_sync(obs_vision)
+        self.assertEqual(len(vision_offers), 1)
+        self.assertEqual(vision_offers[0].price, 770000.0)
+        db.close()
+
+    def test_ig16_price_and_phone_on_same_line_preview_and_ingest_match(self):
+        """IG-16: Цена и телефон в одной строке распознаются и в предпросмотре, и при серверном импорте, а контекст сбрасывается."""
+        import sqlite3
+        from types import SimpleNamespace
+        from domain.social_connector import FetchedPost, SocialPlatform
+        from repositories import init_schema_v2
+        from repositories.social_source_repo import SocialSourceRepository
+        import social_ingest
+
+        single_line = "iPhone 18 Pro 256GB — 770 000 тг +7 (7172) 123-456"
+        preview_single = InstagramPriceParser.parse(single_line, default_city="Астана")
+        self.assertEqual(len(preview_single), 1)
+        self.assertEqual(preview_single[0].title, "iPhone 18 Pro 256GB")
+        self.assertEqual(preview_single[0].price, 770000.0)
+
+        # После строки с ценой и телефоном контекст SIM сбрасывается для следующего блока
+        multi_text = (
+            "Друзья, поступление iPhone 18 серии:\n"
+            "SIM+eSIM:\n"
+            "18 Pro\n"
+            "256GB — 770 000 тг +7 (7172) 123-456\n"
+            "iPhone 18 Pro Max\n"
+            "512GB — 930 000 тг\n"
+        )
+        preview_multi = InstagramPriceParser.parse(multi_text, default_city="Астана")
+        self.assertEqual(len(preview_multi), 2)
+        self.assertEqual(preview_multi[0].title, "iPhone 18 Pro 256GB SIM+eSIM")
+        self.assertEqual(preview_multi[0].sim_config, "SIM+eSIM")
+        self.assertEqual(preview_multi[0].price, 770000.0)
+        self.assertEqual(preview_multi[1].title, "iPhone 18 Pro Max 512GB")
+        self.assertIsNone(preview_multi[1].sim_config)
+        self.assertEqual(preview_multi[1].price, 930000.0)
+
+        # Проверяем идентичность поведения при полном серверном ingest_source()
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        init_schema_v2(db)
+        src = SocialSourceRepository(db).add_source(
+            platform=SocialPlatform.INSTAGRAM,
+            handle="mobilnik_astana",
+            url="https://instagram.com/mobilnik_astana",
+            seller_id="seller_self_65d8db6611",
+            channel_id="chan_self_65d8db6611_instagram_mobilnik_astana",
+        )
+        post = FetchedPost(
+            post_id="IG16_INLINE_PHONE",
+            text=single_line,
+            media_urls=[],
+            published_at="2026-12-23T10:00:00+00:00",
+            platform=SocialPlatform.INSTAGRAM,
+            channel_handle="mobilnik_astana",
+            post_url="https://www.instagram.com/p/IG16_INLINE_PHONE/",
+        )
+        res = social_ingest.ingest_source(
+            src,
+            connector=SimpleNamespace(fetch=lambda _h: [post]),
+            conn=db,
+            now_iso="2026-12-23T11:00:00+00:00",
+        )
+        self.assertEqual(res.offers, 1)
+        rows = db.execute("SELECT price FROM offers").fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(float(rows[0]["price"]), 770000.0)
+        db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

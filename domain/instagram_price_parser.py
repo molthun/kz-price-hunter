@@ -104,6 +104,18 @@ def _mask_phones(line: str) -> str:
         lambda m: ("X" * len(m.group(0))) if _is_valid_phone_match(line, m) else m.group(0),
         line,
     )
+
+
+def _strip_phones(line: str) -> str:
+    """Удаляет валидные телефонные номера (и опциональный префикс «Телефон:»/«Тел:») из строки (IG-16)."""
+    if not line:
+        return ""
+    out = _PHONE_RE.sub(
+        lambda m: " " if _is_valid_phone_match(line, m) else m.group(0),
+        line,
+    )
+    out = re.sub(r"(?i)(?:^|\s)(?:телефон|тел\.?|tel\.?|phone)\s*[:\-–—]*\s*(?=$|\s)", " ", out)
+    return " ".join(out.split()).strip(" ,;:-–—")
 _URL_RE = re.compile(r"https?://\S+|www\.\S+", re.I)
 _HANDLE_OR_TAG_RE = re.compile(r"(?:^|\s)[@#][a-zа-яё0-9._-]+", re.I)
 
@@ -650,26 +662,41 @@ class InstagramPriceParser:
             if not raw_line:
                 last_item_can_take_next_color = False
                 continue
-            if _contains_phone_number(raw_line):
+
+            # IG-16: строка может содержать и товарное предложение с ценой, и контактный телефон.
+            # Маскируем/вырезаем телефон, разбираем оставшуюся часть, а после строки с телефоном
+            # обязательно сбрасываем контекст для последующих строк.
+            line_has_phone = _contains_phone_number(raw_line)
+            work_line = _strip_phones(raw_line) if line_has_phone else raw_line
+
+            if not work_line or work_line.startswith("#") or _NON_PRODUCT_LINE_RE.search(work_line):
                 last_item_can_take_next_color = False
-                current_brand_family = None
-                current_header = ""
-                current_section_sim = None
-                current_header_sim = None
-                current_header_storage = None
-                current_header_color = None
-                current_header_region = None
-                continue
-            if raw_line.startswith("#") or _NON_PRODUCT_LINE_RE.search(raw_line):
-                last_item_can_take_next_color = False
+                if line_has_phone:
+                    current_brand_family = None
+                    current_header = ""
+                    current_section_sim = None
+                    current_header_sim = None
+                    current_header_storage = None
+                    current_header_color = None
+                    current_header_region = None
                 continue
 
             prices = _extract_prices_from_line(
-                raw_line, in_price_block=bool(current_header or current_brand_family)
+                work_line, in_price_block=bool(current_header or current_brand_family)
             )
             if not prices:
-                cleaned = _clean_header_text(raw_line)
-                if not cleaned or _contains_phone_number(raw_line) or _URL_RE.search(raw_line):
+                if line_has_phone:
+                    last_item_can_take_next_color = False
+                    current_brand_family = None
+                    current_header = ""
+                    current_section_sim = None
+                    current_header_sim = None
+                    current_header_storage = None
+                    current_header_color = None
+                    current_header_region = None
+                    continue
+                cleaned = _clean_header_text(work_line)
+                if not cleaned or _URL_RE.search(work_line):
                     last_item_can_take_next_color = False
                     continue
 
@@ -755,14 +782,14 @@ class InstagramPriceParser:
             # === Строка с ценой ===
             if len(prices) >= 2:
                 first_p, last_p = prices[0][0], prices[-1][0]
-                if first_p > last_p and _DISCOUNT_MARKER_RE.search(raw_line):
+                if first_p > last_p and _DISCOUNT_MARKER_RE.search(work_line):
                     price, old_price = last_p, first_p
                 else:
                     price, old_price = first_p, None
             else:
                 price, old_price = prices[0][0], None
 
-            left = raw_line[:prices[0][1]].strip()
+            left = work_line[:prices[0][1]].strip()
             left = re.sub(
                 r"(?:цена|стоимость|бағасы|баға|было|стало|старая\s+цена|новая\s+цена|от)\s*[:\-–—]*\s*$",
                 "",
@@ -772,7 +799,7 @@ class InstagramPriceParser:
             left = _LEADING_BULLET_RE.sub("", left).strip(" :-–—•*·,")
             left = re.sub(r"[\s🔥⚡💥💎📱💻⌚🎧🎮📷🖥📺✨⭐️🌟📍✅☑️]+$", "", left).strip()
 
-            right = raw_line[prices[-1][2]:].strip()
+            right = work_line[prices[-1][2]:].strip()
             storage, ram = _extract_storage_and_ram(left)
             if not storage:
                 r_storage, r_ram = _extract_storage_and_ram(right)
@@ -871,7 +898,17 @@ class InstagramPriceParser:
                     source_kind="rules",
                 )
             )
-            last_item_can_take_next_color = True
+            if line_has_phone:
+                last_item_can_take_next_color = False
+                current_brand_family = None
+                current_header = ""
+                current_section_sim = None
+                current_header_sim = None
+                current_header_storage = None
+                current_header_color = None
+                current_header_region = None
+            else:
+                last_item_can_take_next_color = True
 
         # IG-08: Дедупликация по полному (variant_key, price) — разные модели, память, SIM и цвета
         # сохраняются отдельно даже при совпадении цены (например 910 000 или 1 140 000).

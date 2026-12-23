@@ -3,6 +3,15 @@
 Все значимые изменения проекта документируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/), проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [6.99.6] - 2026-12-23
+
+### Для пользователей
+- 🛡️ **Защита серверного импорта Instagram от ложных цен (IG-15, P0):**
+  - В `domain/social_content.py` (`SocialContentExtractor.extract_candidates`) результат специализированного парсера `InstagramPriceParser.parse()` для `platform == "instagram"` теперь является окончательным, включая пустой список `[]` — отклонённые им первый взнос (`100 000 ₸`) и ежемесячный платёж (`32 000 ₸/мес`) больше не попадают в старый универсальный fallback. Независимая обработка Vision/OCR в `SocialOfferPipeline` полностью сохранена.
+- 📞 **Цена и телефон в одной строке (IG-16):**
+  - В `domain/instagram_price_parser.py` строка вида `iPhone 18 Pro 256GB — 770 000 тг +7 (7172) 123-456` больше не отбрасывается целиком: телефон вырезается, товарное предложение разбирается одинаково в предпросмотре и серверном импорте, а контекст (включая SIM) сбрасывается для последующих строк.
+- 🧪 Добавлены интеграционные регрессионные тесты `test_ig15_server_ingest_rejects_false_prices_and_keeps_vision` и `test_ig16_price_and_phone_on_same_line_preview_and_ingest_match`.
+
 ## [6.99.5] - 2026-12-23
 
 ### Для пользователей
