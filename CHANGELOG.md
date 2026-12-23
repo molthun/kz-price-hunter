@@ -3,6 +3,11 @@
 Все значимые изменения проекта документируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/), проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [6.97.1] - 2026-12-23
+
+### Для пользователей
+- 🐛 Исправлено определение схемы в `_public_base_url` (`request.scheme`), восстановив отдачу `/robots.txt` и `/sitemap.xml` (`HTTP 200`).
+
 ## [6.97.0] - 2026-12-23
 
 ### Для пользователей

@@ -324,7 +324,7 @@ def _html_template_response(filename: str, cache_control: str = "public, max-age
 
 def _public_base_url(request: web.Request) -> str:
     host = (request.headers.get("X-Forwarded-Host") or request.host or "shop.bogdanets.kz").split(",")[0].strip()
-    proto = (request.headers.get("X-Forwarded-Proto") or ("https" if is_secure_request(request) else "http")).split(",")[0].strip()
+    proto = (request.headers.get("X-Forwarded-Proto") or request.scheme or "http").split(",")[0].strip()
     if host.endswith(".kz") or host.endswith(".ru"):
         proto = "https"
     return f"{proto}://{host}"
