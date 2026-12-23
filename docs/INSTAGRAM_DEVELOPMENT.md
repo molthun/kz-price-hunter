@@ -160,6 +160,13 @@
 - ✅ **IG-20 (`social_pipeline.py`, `web/server.py`, `admin.html`):** гибридный ИИ-fallback встроен в `process_observation_async()` и в `/api/v2/admin/instagram/preview` (`use_ai=true`, чекбокс `🤖 ИИ-fallback` в `/admin` с индикацией источника и задержки).
 - ✅ **IG-21/IG-22:** 114/114 изолированных тестов OK, `release_gate.py secrets` OK, чистый образ `v6.99.8` развёрнут на стенде, ветка кандидата `candidate/v6.99.8` опубликована на GitHub (без публикации в `origin/main`) для контрольной приёмки Codex.
 
+### Контрольная приёмка Codex (v6.99.8) и исправления IG-23..IG-25 (v6.99.9, 23.12.2026)
+- ✅ Подтверждены 28/28 независимых тестов Instagram, 32/32 в Chrome, здоровье сервера и обращение к `qwen3.5:9b`.
+- 🔴 **IG-23 (P0):** `_price_grounded_in_text` проверяет полные числовые совпадения (`70000` в `770000` исключено); `_validate_ai_price_payload_detailed` проверяет локальное контекстное окно цены (бренд, модель, память, SIM, цвета), а неподтверждённые позиции направляет в `rejected` (`needs_moderation: True`) с выводом в `/admin` (диагностика `IG-22`).
+- 🟡 **IG-24 (P1):** при частичном разборе (`_has_unparsed_commercial_lines`) `parse_with_ai_router_async` и `SocialOfferPipeline.process_observation_async` добирают неразобранные строки через `ai_router` (`social_price_parse`) и объединяют подтверждённые результаты с правилами (`source="hybrid"`).
+- 🟡 **IG-25 (P1):** `variant_key()` использует `_canonical_color_key` (отсортированные токены цвета, без несортированного цвета в базе модели) — перестановка порядка цветов сохраняет `offer.id`, `external_sku` и историю цен.
+- 🚀 Кандидат **`v6.99.9`** опубликован в отдельной ветке `candidate/v6.99.9` (без публикации в `origin/main`) для контрольной проверки Codex.
+
 - Проверить корректность Business Discovery клиента (mocked Graph API: одиночный пост, карусель `children`, 400 личный аккаунт, 429 rate-limit, отсутствие секретов в логах/ошибках).
 - Проверить `InstagramPriceParser` на реальном контрольном прайсе `DhO_C0vqY0-` и пограничных кейсах (RU/KZ, SIM/eSIM, цвета, защита от ложных цен и выдуманных характеристик).
 - Проверить инварианты IG-04: повторное чтение неизменённого поста НЕ продлевает `observed_at` и `expires_at`; разные комплектации (`eSIM` vs `SIM+eSIM`) не смешиваются; нет ложных `old_price`; не создаётся дубликат `seller_self_65d8db6611`.

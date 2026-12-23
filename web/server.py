@@ -3792,6 +3792,11 @@ async def admin_instagram_preview_handler(request):
             "provider": res["provider"],
             "model": res["model"],
             "latency_ms": res["latency_ms"],
+            "rules_count": res.get("rules_count", len(items)),
+            "ai_added_count": res.get("ai_added_count", 0),
+            "partial_parse": res.get("partial_parse", False),
+            "rejected_count": res.get("rejected_count", 0),
+            "rejected": res.get("rejected", []),
             "items": [it.to_dict() for it in items],
         })
 
@@ -3804,6 +3809,11 @@ async def admin_instagram_preview_handler(request):
         "ai_used": False,
         "provider": None,
         "model": None,
+        "rules_count": len(items),
+        "ai_added_count": 0,
+        "partial_parse": False,
+        "rejected_count": 0,
+        "rejected": [],
         "items": [it.to_dict() for it in items],
     })
 

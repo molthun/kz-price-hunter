@@ -459,42 +459,58 @@ class SocialOfferPipeline:
         # 1. Детерминированные текстовые кандидаты (< 1 мс)
         candidates = list(SocialContentExtractor.extract_candidates(observation))
 
-        # 1б. IG-20: если правила не нашли позиций в тексте Instagram/Telegram,
-        # подключаем локальный ИИ через единый ai_router (social_price_parse) с жёсткой валидацией цен.
+        # 1б. IG-20 / IG-24: для Instagram/Telegram вызываем гибридный ИИ-fallback
+        # как при пустом разборе, так и при ЧАСТИЧНОМ разборе (когда остались неразобранные
+        # коммерческие строки), объединяя подтверждённые результаты без дублей.
         meta = observation.raw_metadata or {}
         platform = str(meta.get("platform") or "").lower()
-        if not candidates and platform in ("instagram", "telegram") and (observation.text or "").strip():
-            from domain.instagram_price_parser import parse_with_ai_router_async
+        if platform in ("instagram", "telegram") and (observation.text or "").strip():
+            from domain.instagram_price_parser import (
+                InstagramPriceParser,
+                _has_unparsed_commercial_lines,
+                parse_with_ai_router_async,
+            )
             default_city = SocialContentExtractor._detect_city(observation.text)
             default_cond = SocialContentExtractor._detect_condition(observation.text)
-            ai_res = await parse_with_ai_router_async(
-                observation.text,
-                default_city=default_city,
-                default_condition=default_cond,
-                allow_ai=True,
-                config=config,
+            rule_items = InstagramPriceParser.parse(
+                observation.text, default_city=default_city, default_condition=default_cond
             )
-            for it in ai_res.get("items") or []:
-                candidates.append(
-                    ExtractedOfferCandidate(
-                        raw_title=it.title,
-                        price=it.price,
-                        old_price=it.old_price,
-                        condition=it.condition,
-                        city=it.city,
-                        availability=it.availability,
-                        confidence=it.confidence,
-                        expires_at=observation.expires_at,
-                        raw_snippet=it.raw_line,
-                        variant_key=it.variant_key(),
-                        model_header=it.model_header or None,
-                        storage=it.storage,
-                        ram=it.ram,
-                        sim_config=it.sim_config,
-                        color=it.color,
-                        region_or_kit=it.region_or_kit,
-                    )
+            need_ai = (not candidates) or _has_unparsed_commercial_lines(observation.text, rule_items)
+            if need_ai:
+                ai_res = await parse_with_ai_router_async(
+                    observation.text,
+                    default_city=default_city,
+                    default_condition=default_cond,
+                    allow_ai=True,
+                    config=config,
                 )
+                if ai_res.get("rejected"):
+                    meta["ai_rejected"] = ai_res["rejected"]
+                    observation.raw_metadata = meta
+                ai_cands: List[ExtractedOfferCandidate] = []
+                for it in ai_res.get("items") or []:
+                    ai_cands.append(
+                        ExtractedOfferCandidate(
+                            raw_title=it.title,
+                            price=it.price,
+                            old_price=it.old_price,
+                            condition=it.condition,
+                            city=it.city,
+                            availability=it.availability,
+                            confidence=it.confidence,
+                            expires_at=observation.expires_at,
+                            raw_snippet=it.raw_line,
+                            variant_key=it.variant_key(),
+                            model_header=it.model_header or None,
+                            storage=it.storage,
+                            ram=it.ram,
+                            sim_config=it.sim_config,
+                            color=it.color,
+                            region_or_kit=it.region_or_kit,
+                        )
+                    )
+                if ai_cands:
+                    candidates = merge_offer_candidates(candidates, ai_cands)
 
         # 2. Мультимодальные Vision кандидаты (из картинки / постера / сторис)
         vision_candidates = await VisionExtractionEngine.extract_from_observation_async(

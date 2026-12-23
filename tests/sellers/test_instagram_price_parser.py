@@ -1282,6 +1282,181 @@ class TestInstagramBusinessDiscoveryAndHonestFreshness(unittest.TestCase):
         self.assertEqual(offers2, [])
         db.close()
 
+    def test_ig23_exact_number_grounding_cross_model_and_hallucinated_specs_to_moderation(self):
+        """IG-23 (P0): Исключает 70000 внутри 770000, перенос цены между моделями и выдуманные
+        характеристики; неподтверждённые позиции направляются в rejected (модерация)."""
+        from domain.instagram_price_parser import (
+            _price_grounded_in_text,
+            _validate_ai_price_payload_detailed,
+        )
+
+        text = (
+            "iPhone 18 Pro 256GB (Silver) — 770 000 тг\n"
+            "iPhone 18 Pro Max 512GB (Glacier) — 980 000 тг\n"
+        )
+        # 70000 НЕ должно матчиться как подстрока внутри 770000
+        self.assertFalse(_price_grounded_in_text(70000.0, text))
+        self.assertTrue(_price_grounded_in_text(770000.0, text))
+        self.assertTrue(_price_grounded_in_text(980000.0, text))
+
+        ai_rows = [
+            # 1. Подстроковая галлюцинация 70000 внутри 770000
+            {"title": "iPhone 18 Pro 256GB", "price": 70000, "storage": "256GB"},
+            # 2. Перенос цены 770000 с 18 Pro на 18 Pro Max
+            {"title": "iPhone 18 Pro Max 256GB", "price": 770000, "model_header": "iPhone 18 Pro Max", "storage": "256GB"},
+            # 3. Выдуманная память 512GB для строки с 256GB (770000)
+            {"title": "iPhone 18 Pro 512GB", "price": 770000, "model_header": "iPhone 18 Pro", "storage": "512GB"},
+            # 4. Выдуманный цвет Purple (в окне 770000 только Silver)
+            {"title": "iPhone 18 Pro 256GB Purple", "price": 770000, "model_header": "iPhone 18 Pro", "storage": "256GB", "color": "Purple"},
+            # 5. Полностью подтверждённая позиция
+            {"title": "iPhone 18 Pro 256GB Silver", "price": 770000, "model_header": "iPhone 18 Pro", "storage": "256GB", "color": "Silver"},
+        ]
+        verified, rejected = _validate_ai_price_payload_detailed(ai_rows, text, default_city="Астана")
+        self.assertEqual(len(verified), 1)
+        self.assertEqual(verified[0].price, 770000.0)
+        self.assertEqual(verified[0].color, "Silver")
+
+        self.assertEqual(len(rejected), 4)
+        reasons = {r["reason"] for r in rejected}
+        self.assertIn("price_not_grounded", reasons)
+        self.assertIn("price_model_mismatch", reasons)
+        self.assertIn("hallucinated_storage", reasons)
+        self.assertIn("hallucinated_color", reasons)
+        self.assertTrue(all(r.get("needs_moderation") is True for r in rejected))
+
+    def test_ig24_partial_parse_triggers_ai_and_merges_in_async_pipeline(self):
+        """IG-24 (P1): При частичном разборе вызывается ИИ, подтверждённые позиции объединяются
+        с результатами правил без дублей, а спорные уходят в ai_rejected."""
+        import asyncio
+        import sqlite3
+        from unittest.mock import AsyncMock, patch
+        from domain.instagram_price_parser import parse_with_ai_router_async
+        from domain.social_content import ContentObservation
+        from domain.social_pipeline import SocialOfferPipeline
+        from repositories import init_schema_v2
+
+        mixed_text = (
+            "iPhone 18 Pro 256GB (Silver) — 770 000 тг\n"
+            "Также отдаём запечатанный айфон 18 про макс на 512 гигов, цвет Glacier, за 980 тыс\n"
+        )
+
+        async def fake_router_run(task, prompt, *, validate=None, **_kwargs):
+            self.assertEqual(task, "social_price_parse")
+            raw = [
+                # Дубль уже разобранной правилами позиции
+                {"title": "iPhone 18 Pro 256GB Silver", "price": 770000, "model_header": "iPhone 18 Pro", "storage": "256GB", "color": "Silver"},
+                # Неразобранная правилами позиция
+                {"title": "iPhone 18 Pro Max 512GB Glacier", "price": 980000, "model_header": "iPhone 18 Pro Max", "storage": "512GB", "color": "Glacier"},
+                # Ложная подстроковая цена — должна уйти в rejected
+                {"title": "iPhone 18 Pro 256GB", "price": 70000, "storage": "256GB"},
+            ]
+            return {
+                "result": validate(raw) if validate else raw,
+                "source": "local",
+                "provider": "local",
+                "model": "qwen3.5:9b",
+                "fallback_used": False,
+            }
+
+        with patch("ai_router.run", side_effect=fake_router_run):
+            res = asyncio.run(parse_with_ai_router_async(mixed_text, default_city="Астана", allow_ai=True))
+
+        self.assertTrue(res["partial_parse"])
+        self.assertEqual(res["source"], "hybrid")
+        self.assertEqual(res["rules_count"], 1)
+        self.assertEqual(res["ai_added_count"], 1)
+        self.assertEqual(len(res["items"]), 2)
+        self.assertEqual(res["rejected_count"], 1)
+
+        # Проверяем полный асинхронный SocialOfferPipeline
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        init_schema_v2(db)
+        pipeline = SocialOfferPipeline(db)
+        obs = ContentObservation(
+            id="obs_ig24_partial",
+            seller_id="seller_ig24",
+            channel_id="chan_ig24",
+            post_id="IG24_POST",
+            text=mixed_text,
+            raw_metadata={"platform": "instagram", "post_url": "https://www.instagram.com/p/IG24_POST/"},
+            observed_at="2026-12-23T11:00:00+00:00",
+            expires_at="2026-12-30T11:00:00+00:00",
+        )
+        with patch("ai_router.run", side_effect=fake_router_run), \
+             patch("domain.vision_extraction.VisionExtractionEngine.extract_from_observation_async", new_callable=AsyncMock, return_value=[]):
+            offers = asyncio.run(pipeline.process_observation_async(obs))
+
+        self.assertEqual(len(offers), 2)
+        prices = sorted(o.price for o in offers)
+        self.assertEqual(prices, [770000.0, 980000.0])
+        self.assertEqual(len(obs.raw_metadata.get("ai_rejected") or []), 1)
+        db.close()
+
+    def test_ig25_reordered_color_groups_preserve_offer_id_sku_and_history(self):
+        """IG-25 (P1): Перестановка порядка цветов в цветовой группе сохраняет offer.id,
+        external_sku и количество записей в offer_price_history."""
+        import sqlite3
+        from types import SimpleNamespace
+        from domain.social_connector import FetchedPost, SocialPlatform
+        from repositories import init_schema_v2
+        from repositories.social_source_repo import SocialSourceRepository
+        import social_ingest
+
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        init_schema_v2(db)
+        src = SocialSourceRepository(db).add_source(
+            platform=SocialPlatform.INSTAGRAM,
+            handle="mobilnik_astana",
+            url="https://instagram.com/mobilnik_astana",
+            seller_id="seller_self_65d8db6611",
+            channel_id="chan_self_65d8db6611_instagram_mobilnik_astana",
+        )
+
+        post_v1 = FetchedPost(
+            post_id="IG25_COLORS",
+            text="iPhone 18 Pro\nSIM+eSIM:\n256gb-770.000тг.\n(Silver,Glacier,Black)\n",
+            media_urls=[],
+            published_at="2026-12-23T10:00:00+00:00",
+            platform=SocialPlatform.INSTAGRAM,
+            channel_handle="mobilnik_astana",
+            post_url="https://www.instagram.com/p/IG25_COLORS/",
+        )
+        social_ingest.ingest_source(
+            src,
+            connector=SimpleNamespace(fetch=lambda _h: [post_v1]),
+            conn=db,
+            now_iso="2026-12-23T11:00:00+00:00",
+        )
+        row1 = db.execute("SELECT id, external_sku, price FROM offers WHERE is_active = 1").fetchone()
+        self.assertIsNotNone(row1)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0], 1)
+
+        # Повторный импорт с переставленными цветами: (Black, Silver, Glacier)
+        post_v2 = FetchedPost(
+            post_id="IG25_COLORS",
+            text="iPhone 18 Pro\nSIM+eSIM:\n256gb-770.000тг.\n(Black, Silver, Glacier)\n",
+            media_urls=[],
+            published_at="2026-12-23T10:00:00+00:00",
+            platform=SocialPlatform.INSTAGRAM,
+            channel_handle="mobilnik_astana",
+            post_url="https://www.instagram.com/p/IG25_COLORS/",
+        )
+        social_ingest.ingest_source(
+            src,
+            connector=SimpleNamespace(fetch=lambda _h: [post_v2]),
+            conn=db,
+            now_iso="2026-12-23T12:00:00+00:00",
+        )
+        rows2 = db.execute("SELECT id, external_sku, price FROM offers WHERE is_active = 1").fetchall()
+        self.assertEqual(len(rows2), 1)
+        self.assertEqual(rows2[0]["id"], row1["id"])
+        self.assertEqual(rows2[0]["external_sku"], row1["external_sku"])
+        self.assertEqual(float(rows2[0]["price"]), 770000.0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0], 1)
+        db.close()
+
 
 if __name__ == "__main__":
     unittest.main()
