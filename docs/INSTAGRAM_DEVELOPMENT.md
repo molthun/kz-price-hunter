@@ -114,9 +114,10 @@
 - 🔧 Закрыто сразу:
   1. IG-изменения выделены в чистый изолированный локальный коммит (только 11 файлов IG, без посторонних/хостовых правок; без push в `origin/main`).
   2. Живой доступ Meta Graph API (`INSTAGRAM_ACCESS_TOKEN` + `INSTAGRAM_OWN_BUSINESS_ID` и два реальных чтения `@mobilnik_astana` / `DhO_C0vqY0-`) явно зафиксирован как открытый гейт **IG-01 / IG-06**.
-- ⏳ Ожидает поручения владельца:
-  1. Разрешение на rebuild `kzph-stand` (`docker compose -f docker-compose.stand.yml -f docker-compose.live.yml up -d --build app`, автосбор Instagram выключен) → затем браузерная проверка `/admin` со стороны Codex.
-  2. Решение по живому доступу: выпуск `INSTAGRAM_ACCESS_TOKEN` + `INSTAGRAM_OWN_BUSINESS_ID` для двух реальных чтений `@mobilnik_astana` или фиксация ручного/альтернативного режима без автоматического Graph API.
+- ✅ **Решение владельца (23.12.2026):**
+  - **Фаза 1 (`v6.99.0`, текущий кандидат — ручной/гибридный режим):** предпросмотр многострочных прайсов в `/admin`, кабинет `/partner`, `/прайс` в Telegram-боте, универсальный парсер `IG-02` и честный `content_hash`/TTL `IG-04`. Автосбор Instagram выключен.
+  - **Фаза 2 (отложено):** автоматический Meta Graph API Business Discovery (`INSTAGRAM_ACCESS_TOKEN` + `INSTAGRAM_OWN_BUSINESS_ID`) и два живых чтения `@mobilnik_astana` — после прохождения Meta App Review (`IG-01` остаётся открытым гейтом Фазы 2).
+  - Сборка стенда для браузерной проверки `/admin` выполняется строго из чистого `git worktree` (без посторонних правок рабочего дерева), с онлайн-бэкапом `stand-data/prices.db` и проверкой `/api/health`.
 
 - Проверить корректность Business Discovery клиента (mocked Graph API: одиночный пост, карусель `children`, 400 личный аккаунт, 429 rate-limit, отсутствие секретов в логах/ошибках).
 - Проверить `InstagramPriceParser` на реальном контрольном прайсе `DhO_C0vqY0-` и пограничных кейсах (RU/KZ, SIM/eSIM, цвета, защита от ложных цен и выдуманных характеристик).
