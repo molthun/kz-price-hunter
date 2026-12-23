@@ -260,6 +260,7 @@ def _public_user(user):
     }
 
 _HTML_TEMPLATE_CACHE: Dict[str, Tuple[int, bytes]] = {}
+_SPLIT_SHELL_CACHE: Dict[str, Any] = {}
 _SITEMAP_CACHE: Dict[str, Tuple[float, str]] = {}
 _FAVICON_SVG = (
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
@@ -303,8 +304,96 @@ _NOT_FOUND_HTML = (
 )
 
 
+def _get_split_search_first() -> Dict[str, Any]:
+    """Извлекает монолитные <style> (~163 КБ) и главный <script> (~417 КБ) из search_first.html
+    в хэшируемые ассеты /static/app.<hash>.css и /static/app.<hash>.js с immutable-кэшем (P2-11),
+    сохраняя исходный search_first.html на диске для всех существующих тестов."""
+    import hashlib
+    path = TEMPLATES_DIR / "search_first.html"
+    mtime_ns = path.stat().st_mtime_ns
+    if _SPLIT_SHELL_CACHE.get("mtime_ns") == mtime_ns:
+        return _SPLIT_SHELL_CACHE
+
+    raw_html = path.read_text(encoding="utf-8")
+    css_bytes = b""
+    js_bytes = b""
+    css_hash = ""
+    js_hash = ""
+    shell = raw_html
+
+    # 1. Вырезаем единственный крупный блок <style>...</style> (> 10 КБ)
+    m_css = re.search(r"<style>(.*?)</style>", shell, re.S)
+    if m_css and len(m_css.group(1)) > 10000:
+        css_bytes = m_css.group(1).encode("utf-8")
+        css_hash = hashlib.sha256(css_bytes).hexdigest()[:12]
+        shell = (
+            shell[:m_css.start()]
+            + f'<link rel="stylesheet" href="/assets/app.{css_hash}.css">'
+            + shell[m_css.end():]
+        )
+
+    # 2. Вырезаем последний крупный блок <script>...</script> (> 50 КБ)
+    matches = list(re.finditer(r"<script>(.*?)</script>", shell, re.S))
+    if matches:
+        m_js = max(matches, key=lambda m: len(m.group(1)))
+        if len(m_js.group(1)) > 50000:
+            js_bytes = m_js.group(1).encode("utf-8")
+            js_hash = hashlib.sha256(js_bytes).hexdigest()[:12]
+            shell = (
+                shell[:m_js.start()]
+                + f'<script src="/assets/app.{js_hash}.js"></script>'
+                + shell[m_js.end():]
+            )
+
+    _SPLIT_SHELL_CACHE.clear()
+    _SPLIT_SHELL_CACHE.update({
+        "mtime_ns": mtime_ns,
+        "shell_str": shell,
+        "shell_bytes": shell.encode("utf-8"),
+        "css_hash": css_hash,
+        "css_bytes": css_bytes,
+        "js_hash": js_hash,
+        "js_bytes": js_bytes,
+    })
+    return _SPLIT_SHELL_CACHE
+
+
+@routes.get("/assets/app.{asset_hash}.css")
+async def split_app_css_handler(request):
+    bundle = _get_split_search_first()
+    if not bundle.get("css_bytes") or request.match_info.get("asset_hash") != bundle.get("css_hash"):
+        raise web.HTTPNotFound()
+    return web.Response(
+        body=bundle["css_bytes"],
+        content_type="text/css",
+        charset="utf-8",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
+@routes.get("/assets/app.{asset_hash}.js")
+async def split_app_js_handler(request):
+    bundle = _get_split_search_first()
+    if not bundle.get("js_bytes") or request.match_info.get("asset_hash") != bundle.get("js_hash"):
+        raise web.HTTPNotFound()
+    return web.Response(
+        body=bundle["js_bytes"],
+        content_type="application/javascript",
+        charset="utf-8",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
 def _html_template_response(filename: str, cache_control: str = "public, max-age=300, must-revalidate") -> web.Response:
     """Читает HTML-шаблон с кэшированием по mtime и отдаёт web.Response (сжимается gzip_middleware)."""
+    if filename == "search_first.html":
+        bundle = _get_split_search_first()
+        return web.Response(
+            body=bundle["shell_bytes"],
+            content_type="text/html",
+            charset="utf-8",
+            headers={"Cache-Control": cache_control},
+        )
     path = TEMPLATES_DIR / filename
     st = path.stat()
     mtime_ns = st.st_mtime_ns
@@ -434,8 +523,109 @@ async def offer_page_handler(request):
 
 @routes.get("/product/{product_id}")
 async def product_page_handler(request):
-    """Каноническая страница товара с предложениями продавцов и каналами (KZPH-G3-01)."""
-    return _html_template_response("search_first.html")
+    """Каноническая страница товара с серверным SSR/prerender (title, OG, canonical, JSON-LD Product, H1) — P2-12."""
+    import html as _html
+    pid = (request.match_info.get("product_id") or "").strip()
+    if not pid or len(pid) > 128:
+        return _html_template_response("search_first.html")
+
+    def _fetch_ssr_product(product_id: str) -> Optional[Dict[str, Any]]:
+        from database import get_connection
+        conn = get_connection()
+        try:
+            row = conn.execute(
+                """SELECT p.id, p.title, p.brand, p.category, p.image_url, p.description,
+                          MIN(o.price) AS min_price, MAX(o.price) AS max_price,
+                          COUNT(DISTINCT o.id) AS offers_count,
+                          MAX(o.image_url) AS offer_image
+                   FROM canonical_products p
+                   LEFT JOIN offers o ON o.product_id = p.id AND o.is_active = 1 AND o.price > 0
+                   WHERE p.id = ?
+                   GROUP BY p.id""",
+                (product_id,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    prod = await run_db(_fetch_ssr_product, pid)
+    if not prod:
+        return _html_template_response("search_first.html")
+
+    bundle = _get_split_search_first()
+    shell = bundle["shell_str"]
+    base = _public_base_url(request)
+    url = f"{base}/product/{pid}"
+    title = str(prod.get("title") or "Товар").strip()
+    min_price = prod.get("min_price")
+    max_price = prod.get("max_price") or min_price
+    offers_cnt = int(prod.get("offers_count") or 0)
+    price_str = f"{int(round(float(min_price))):,}".replace(",", " ") if min_price else ""
+    page_title = f"{title} — купить от {price_str} ₸ · KZ Price Hunter" if price_str else f"{title} · KZ Price Hunter"
+    desc_raw = (prod.get("description") or "").strip()
+    if desc_raw:
+        meta_desc = desc_raw[:160]
+    elif price_str:
+        meta_desc = f"{title} — сравнение цен в {max(1, offers_cnt)} магазинах Казахстана, от {price_str} ₸."
+    else:
+        meta_desc = f"{title} — сравнение цен и предложений магазинов Казахстана."
+    img = (prod.get("image_url") or prod.get("offer_image") or f"{base}/favicon.ico").strip()
+
+    esc_title = _html.escape(title, quote=True)
+    esc_page_title = _html.escape(page_title, quote=True)
+    esc_desc = _html.escape(meta_desc, quote=True)
+    esc_url = _html.escape(url, quote=True)
+    esc_img = _html.escape(img, quote=True)
+
+    ld_obj: Dict[str, Any] = {
+        "@context": "https://schema.org",
+        "@type": "Product",
+        "name": title,
+        "url": url,
+        "image": img,
+        "description": meta_desc,
+    }
+    if prod.get("brand"):
+        ld_obj["brand"] = {"@type": "Brand", "name": str(prod["brand"])}
+    if prod.get("category"):
+        ld_obj["category"] = str(prod["category"])
+    if min_price:
+        ld_obj["offers"] = {
+            "@type": "AggregateOffer",
+            "lowPrice": int(round(float(min_price))),
+            "highPrice": int(round(float(max_price))),
+            "offerCount": max(1, offers_cnt),
+            "priceCurrency": "KZT",
+            "availability": "https://schema.org/InStock",
+        }
+    ld_json = json.dumps(ld_obj, ensure_ascii=False).replace("</", "<\\/")
+
+    shell = re.sub(r"<title>.*?</title>", f"<title>{esc_page_title}</title>", shell, count=1, flags=re.S)
+    shell = re.sub(r'<meta name="description" content="[^"]*">', f'<meta name="description" content="{esc_desc}">', shell, count=1)
+    shell = re.sub(r'<link rel="canonical" href="[^"]*">', f'<link rel="canonical" href="{esc_url}">', shell, count=1)
+    shell = re.sub(r'<meta property="og:type" content="[^"]*">', '<meta property="og:type" content="product">', shell, count=1)
+    shell = re.sub(r'<meta property="og:title" content="[^"]*">', f'<meta property="og:title" content="{esc_page_title}">', shell, count=1)
+    shell = re.sub(r'<meta property="og:description" content="[^"]*">', f'<meta property="og:description" content="{esc_desc}">', shell, count=1)
+    shell = re.sub(r'<meta property="og:url" content="[^"]*">', f'<meta property="og:url" content="{esc_url}">', shell, count=1)
+    shell = re.sub(r'<meta property="og:image" content="[^"]*">', f'<meta property="og:image" content="{esc_img}">', shell, count=1)
+    shell = re.sub(
+        r'<script type="application/ld\+json">.*?</script>',
+        f'<script type="application/ld+json">{ld_json}</script>',
+        shell,
+        count=1,
+        flags=re.S,
+    )
+    shell = shell.replace(
+        '<h1 class="hero-title">Найдите лучшие цены на товары в Казахстане</h1>',
+        f'<h1 class="hero-title">{esc_title}</h1>',
+        1,
+    )
+    return web.Response(
+        text=shell,
+        content_type="text/html",
+        charset="utf-8",
+        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
+    )
 
 @routes.get("/deals")
 @routes.get("/deals-v1")
@@ -4373,11 +4563,36 @@ async def admin_scale_summary_handler(request):
 
 # ===== Авторизация =====
 
+def _detect_city_from_headers(request: web.Request) -> Optional[str]:
+    """Определяет город по заголовкам обратного прокси (Cloudflare/nginx GeoIP) без внешних клиентских запросов."""
+    raw = (
+        request.headers.get("CF-IPCity")
+        or request.headers.get("X-Geo-City")
+        or request.headers.get("X-City")
+        or ""
+    ).strip().lower()
+    if not raw:
+        return None
+    for needle, kz_city in (
+        ("astana", "Астана"), ("nur-sultan", "Астана"), ("астана", "Астана"),
+        ("almat", "Алматы"), ("алматы", "Алматы"),
+        ("shymk", "Шымкент"), ("шымкент", "Шымкент"),
+        ("karagan", "Караганда"), ("караганд", "Караганда"),
+        ("aktobe", "Актобе"), ("актобе", "Актобе"),
+        ("pavlodar", "Павлодар"), ("павлодар", "Павлодар"),
+        ("oskemen", "Усть-Каменогорск"), ("ust-kamenogorsk", "Усть-Каменогорск"),
+    ):
+        if needle in raw:
+            return kz_city
+    return None
+
+
 @routes.get("/api/me")
 async def me_handler(request):
     """Текущий пользователь (или гость), его личные настройки и параметры входа."""
     user = request.get("user")
     bot_username = await asyncio.to_thread(get_bot_username)
+    detected_city = _detect_city_from_headers(request)
     # Сколько осталось гостю или вошедшему без подтверждения (6.36.0); у подтверждённых — без ограничений
     access = request.get("access") or access_state(user, None)
     if MAINTENANCE_DEV_MODE and not is_confirmed_user(user):
@@ -4394,6 +4609,7 @@ async def me_handler(request):
     return web.json_response({
         "user": _public_user(user),
         "settings": user_settings_for(request),
+        "detected_city": detected_city,
         "auth": {
             "bot_username": bot_username,
             "dev_login": dev_login_allowed(request),

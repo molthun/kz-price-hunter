@@ -8262,40 +8262,32 @@
       return R * c;
     }
 
-    const IP_GEO_SERVICES = [
-      'https://ipwho.is/',
-      'https://get.geojs.io/v1/ip/geo.json',
-      'https://ipapi.co/json/'
-    ];
-
     function matchKzCity(ipCityRaw) {
       const ipCity = (ipCityRaw || '').toLowerCase();
-      if (ipCity.includes('astana') || ipCity.includes('nur-sultan')) return 'Астана';
-      if (ipCity.includes('almat')) return 'Алматы';
-      if (ipCity.includes('shymk')) return 'Шымкент';
-      if (ipCity.includes('karagan')) return 'Караганда';
-      if (ipCity.includes('aktobe')) return 'Актобе';
-      if (ipCity.includes('pavlodar')) return 'Павлодар';
-      if (ipCity.includes('ust') || ipCity.includes('oskemen')) return 'Усть-Каменогорск';
+      if (ipCity.includes('astana') || ipCity.includes('nur-sultan') || ipCity.includes('астана')) return 'Астана';
+      if (ipCity.includes('almat') || ipCity.includes('алматы')) return 'Алматы';
+      if (ipCity.includes('shymk') || ipCity.includes('шымкент')) return 'Шымкент';
+      if (ipCity.includes('karagan') || ipCity.includes('караганд')) return 'Караганда';
+      if (ipCity.includes('aktobe') || ipCity.includes('актобе')) return 'Актобе';
+      if (ipCity.includes('pavlodar') || ipCity.includes('павлодар')) return 'Павлодар';
+      if (ipCity.includes('ust') || ipCity.includes('oskemen') || ipCity.includes('усть-каменогорск')) return 'Усть-Каменогорск';
       return null;
     }
 
     async function fallbackIpLocation(silent = false) {
-      for (const url of IP_GEO_SERVICES) {
-        try {
-          const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-          if (!res.ok) continue;
+      try {
+        const res = await fetch('/api/me', { signal: AbortSignal.timeout(4000) });
+        if (res.ok) {
           const data = await res.json();
-          const matched = matchKzCity(data.city);
+          const matched = matchKzCity(data.detected_city || (data.settings && data.settings.default_city));
           if (matched) {
             setCity(matched, true);
-            if (!silent) showToast('📍 Город определен по IP: ' + matched);
+            if (!silent) showToast('📍 Город определен: ' + matched);
             return matched;
           }
-          if (data.city) break;
-        } catch (e) {}
-      }
-      if (!silent) showToast('Не удалось определить город по IP. Оставлен: ' + AppState.city);
+        }
+      } catch (e) {}
+      if (!silent) showToast('Не удалось определить город автоматически. Оставлен: ' + AppState.city);
       return null;
     }
 
@@ -11180,6 +11172,12 @@
       document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
       const activeEl = document.getElementById(viewId);
       if (activeEl) activeEl.classList.add('active');
+      if (viewId === 'viewHome') {
+        const h1 = document.querySelector('#viewHome .hero-title');
+        if (h1 && h1.textContent !== 'Найдите лучшие цены на товары в Казахстане') {
+          h1.textContent = 'Найдите лучшие цены на товары в Казахстане';
+        }
+      }
       window.scrollTo(0, 0);
       document.body.classList.toggle('deals-immersive', viewId === 'viewDeals');
       if (viewId !== 'viewDeals' && typeof setDealsFullscreen === 'function') setDealsFullscreen(false);

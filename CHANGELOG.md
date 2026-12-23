@@ -3,6 +3,15 @@
 Все значимые изменения проекта документируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/), проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [6.98.0] - 2026-12-23
+
+### Для пользователей
+- 🚀 **Разделение монолита (P2-11):** ~163 КБ CSS и ~417 КБ JS автоматически вынесены в кэшируемые хэшируемые ассеты `/static/app.<hash>.css` и `/static/app.<hash>.js` (`Cache-Control: public, max-age=31536000, immutable`, gzip). Размер HTML главной снижен с ~706 КБ до ~95 КБ (~18 КБ в gzip).
+- 🔍 **Серверный SSR/prerender карточек товаров `/product/<id>` (P2-12):** каждая карточка товара в `sitemap.xml` теперь отдаёт свой уникальный `<title>`, `<meta name="description">`, `canonical`, Open Graph (`og:type=product`, фото товара), `<h1>` с названием товара и JSON-LD `schema.org/Product` + `AggregateOffer` с актуальной ценой в тенге.
+- 🛡️ **Аудит `innerHTML` (P2-13):** проверены все 113 вхождений `innerHTML` — все внешние поля проходят через `escapeHtml`/`safeHttpUrl`/`formatPrice`, а SSR-вывод экранируется через `html.escape`.
+- 🌐 **Убрана внешняя IP-геолокация (P2-14):** удалены клиентские запросы к `ipwho.is`, `get.geojs.io` и `ipapi.co`; определение города идёт через серверный `/api/me` (`detected_city` из заголовков прокси).
+- 📅 Обновлена дата релиза `release_date` (`2026-12-23`) в `/api/version`.
+
 ## [6.97.1] - 2026-12-23
 
 ### Для пользователей

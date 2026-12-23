@@ -349,7 +349,7 @@ _session_executor = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
     # C06: Быстрый bypass без обращения к БД сессий для health/readiness/liveness и статики
-    if request.path in _NO_SESSION_PATHS or request.path.startswith("/static/"):
+    if request.path in _NO_SESSION_PATHS or request.path.startswith("/static/") or request.path.startswith("/assets/"):
         request["user"] = None
         response = await handler(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")

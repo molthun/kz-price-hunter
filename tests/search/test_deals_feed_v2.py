@@ -31,6 +31,8 @@ class TestDealsFeedAndFavorites(AioHTTPTestCase):
             web.get("/deals", srv.deals_page_handler),
             web.get("/favorites", srv.favorites_page_handler),
             web.get("/profile", srv.profile_page_handler),
+            web.get("/assets/app.{asset_hash}.css", srv.split_app_css_handler),
+            web.get("/assets/app.{asset_hash}.js", srv.split_app_js_handler),
             web.get("/api/v2/deals", srv.deals_v2_handler),
             web.post("/api/auth/telegram-webapp", srv.telegram_webapp_login_handler),
         ])
@@ -67,12 +69,22 @@ class TestDealsFeedAndFavorites(AioHTTPTestCase):
         self.assertNotIn('id="navLinkProfile"', text)
         self.assertIn('id="profileWatchesList"', text)
 
+    async def _page_with_split_js(self, url: str) -> str:
+        import re as _re
+        resp = await self.client.get(url)
+        self.assertEqual(resp.status, 200)
+        text = await resp.text()
+        m = _re.search(r'<script src="(/assets/app\.[a-f0-9]+\.js)"></script>', text)
+        if m:
+            js_resp = await self.client.get(m.group(1))
+            self.assertEqual(js_resp.status, 200)
+            text += "\n" + await js_resp.text()
+        return text
+
     @unittest_run_loop
     async def test_city_detection_and_theme_options_in_template(self):
         """search_first.html contains city detection and theme selection in profile."""
-        resp = await self.client.get("/profile")
-        self.assertEqual(resp.status, 200)
-        text = await resp.text()
+        text = await self._page_with_split_js("/profile")
         # City detection & binding
         self.assertIn('id="btnGeoHeader"', text)
         self.assertIn('id="profileCitySelect"', text)
@@ -91,9 +103,7 @@ class TestDealsFeedAndFavorites(AioHTTPTestCase):
     @unittest_run_loop
     async def test_closed_development_gate_and_telegram_auth_elements(self):
         """search_first.html contains closed development gate and Telegram auth widget."""
-        resp = await self.client.get("/")
-        self.assertEqual(resp.status, 200)
-        text = await resp.text()
+        text = await self._page_with_split_js("/")
         self.assertIn('id="viewClosedDev"', text)
         self.assertIn('id="closedDevTgWidget"', text)
         self.assertIn('id="closedDevPendingContent"', text)
