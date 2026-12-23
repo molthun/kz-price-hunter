@@ -515,21 +515,31 @@ class SocialContentExtractor:
                 )
             return candidates
 
+        if platform == "telegram":
+            from domain.instagram_price_parser import InstagramPriceParser, is_sold_status_text
+            # TG-06: reply-сообщение о продаже (ПРОДАНО/САТЫЛДЫ/SOLD) — это событие изменения наличия
+            # исходного объявления, а НЕ новое товарное предложение.
+            if meta.get("reply_to_post_id") and is_sold_status_text(raw_text):
+                return []
+
         if platform == "telegram" and len(lines) >= 2:
             from domain.instagram_price_parser import InstagramPriceParser
+            inline_links = meta.get("inline_post_links")
             tg_items = InstagramPriceParser.parse(
                 raw_text,
                 default_city=global_city,
                 default_condition=global_condition,
+                line_post_links=(inline_links if isinstance(inline_links, dict) else None),
             )
             is_rich_tg = (
-                (len(tg_items) >= 2 and any(it.model_header or it.sim_config or it.color or it.battery_pct for it in tg_items))
-                or (len(tg_items) == 1 and (tg_items[0].battery_pct or tg_items[0].cosmetic_grade or tg_items[0].availability == Availability.OUT_OF_STOCK))
+                (len(tg_items) >= 2 and any(it.model_header or it.sim_config or it.color or it.battery_pct or it.instance_id for it in tg_items))
+                or (len(tg_items) == 1 and (tg_items[0].battery_pct or tg_items[0].cosmetic_grade or tg_items[0].availability == Availability.OUT_OF_STOCK or tg_items[0].instance_id))
             )
             if is_rich_tg:
-                # TG-03: одиночный б/у пост = отдельный физический экземпляр (post_id),
-                # чтобы два разных аппарата с одинаковой моделью/АКБ/ценой не затирали друг друга.
-                if len(tg_items) == 1 and tg_items[0].condition == Condition.USED and observation.post_id:
+                # TG-03 / TG-07: одиночный б/у пост = отдельный физический экземпляр (post:<post_id>),
+                # чтобы два разных аппарата с одинаковой моделью/АКБ/ценой не затирали друг друга,
+                # а ссылка на этот пост из ежедневной сводки попадала в тот же offer.id.
+                if len(tg_items) == 1 and tg_items[0].condition == Condition.USED and observation.post_id and not tg_items[0].instance_id:
                     tg_items[0].instance_id = f"post:{observation.post_id}"
                 for it in tg_items:
                     candidates.append(

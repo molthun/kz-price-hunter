@@ -272,6 +272,137 @@ class SocialOfferPipeline:
                 lines[key] = (cand, basis)
         return list(lines.values())
 
+    def _find_offers_by_instance_or_post(self, channel_id: str, target_post_id: str) -> List[Offer]:
+        """TG-06 / TG-07: находит существующие предложения канала, привязанные к конкретному post_id."""
+        inst = f"post:{target_post_id}"
+        vkey = f"inst:post:{target_post_id}".lower()
+        rows = self.offers.fetchall(
+            """
+            SELECT * FROM offers
+            WHERE channel_id = ?
+              AND (
+                LOWER(COALESCE(json_extract(raw_payload_json, '$.variant.instance_id'), '')) = LOWER(?)
+                OR LOWER(COALESCE(json_extract(raw_payload_json, '$.variant_key'), '')) = ?
+                OR COALESCE(json_extract(raw_payload_json, '$.source_post_id'), '') = ?
+              )
+            ORDER BY updated_at DESC
+            """,
+            (channel_id, inst, vkey, str(target_post_id)),
+        )
+        return [Offer.from_row(r) for r in rows]
+
+    def _find_later_sold_observation(
+        self,
+        channel_id: str,
+        target_post_id: str,
+        incoming_time: str,
+        incoming_post_id: str,
+        platform: Optional[str] = None,
+    ) -> Optional[Dict[str, str]]:
+        """TG-06: проверяет, не было ли уже зафиксировано более позднее reply-событие о продаже target_post_id."""
+        from domain.instagram_price_parser import is_sold_status_text
+        try:
+            rows = self.offers.fetchall(
+                """
+                SELECT post_id, text, published_at, observed_at FROM content_observations
+                WHERE channel_id = ?
+                  AND COALESCE(json_extract(raw_metadata_json, '$.reply_to_post_id'), '') = ?
+                """,
+                (channel_id, str(target_post_id)),
+            )
+        except sqlite3.OperationalError:
+            return None
+        for r in rows:
+            if not is_sold_status_text(r.get("text") or ""):
+                continue
+            sold_post_id = str(r.get("post_id") or "")
+            sold_time = str(r.get("published_at") or r.get("observed_at") or "")
+            if self._is_older_or_equal_ts(incoming_time, incoming_post_id, sold_time, sold_post_id, platform):
+                return {"sold_at": sold_time, "sold_by_post_id": sold_post_id}
+        return None
+
+    @staticmethod
+    def _is_older_or_equal_ts(
+        incoming_time: str,
+        incoming_post_id: str,
+        ref_time: str,
+        ref_post_id: str,
+        platform: Optional[str] = None,
+    ) -> bool:
+        inc_dt = _parse_iso_utc(incoming_time) or _EPOCH
+        ref_dt = _parse_iso_utc(ref_time) or _EPOCH
+        if inc_dt != ref_dt:
+            return inc_dt <= ref_dt
+        if platform == "telegram" and str(incoming_post_id).isdigit() and str(ref_post_id).isdigit():
+            return int(incoming_post_id) <= int(ref_post_id)
+        return str(incoming_post_id) <= str(ref_post_id)
+
+    def _handle_reply_sold_event(
+        self,
+        observation: ContentObservation,
+        seller_id: str,
+        channel_id: str,
+    ) -> Tuple[bool, List[Offer]]:
+        """TG-06: обрабатывает reply-сообщение «ПРОДАНО/САТЫЛДЫ/SOLD» как событие изменения наличия
+        исходного экземпляра. Никогда не создаёт новое предложение и идемпотентно при повторах."""
+        from domain.instagram_price_parser import is_sold_status_text
+        meta = observation.raw_metadata or {}
+        reply_to_post_id = str(meta.get("reply_to_post_id") or "").strip()
+        if not reply_to_post_id or not is_sold_status_text(observation.text or ""):
+            return False, []
+
+        sold_time = self._post_time(observation)
+        sold_post_id = str(observation.post_id or "")
+        targets = self._find_offers_by_instance_or_post(channel_id, reply_to_post_id)
+        updated: List[Offer] = []
+        for existing in targets:
+            prev_payload = dict(existing.raw_payload or {})
+            already_sold = (
+                existing.availability == Availability.OUT_OF_STOCK
+                and not existing.is_active
+                and bool(prev_payload.get("sold_at"))
+            )
+            if already_sold:
+                # Идемпотентность: повторное уведомление о продаже (напр. 4270 после 4269 -> 4098)
+                # не создаёт дублей и не меняет offer.id / историю цен.
+                continue
+            prev_payload["sold_at"] = sold_time
+            prev_payload["sold_by_post_id"] = sold_post_id
+            prev_payload["sold_reply_target"] = reply_to_post_id
+            own_transaction = not self.conn.in_transaction
+            self.offers.execute("BEGIN IMMEDIATE" if own_transaction else "SAVEPOINT social_sold")
+            try:
+                deactivated = Offer(
+                    id=existing.id,
+                    product_id=existing.product_id,
+                    seller_id=existing.seller_id or seller_id,
+                    channel_id=existing.channel_id or channel_id,
+                    external_sku=existing.external_sku,
+                    url=existing.url,
+                    price=existing.price,
+                    old_price=existing.old_price,
+                    currency=existing.currency,
+                    condition=existing.condition,
+                    availability=Availability.OUT_OF_STOCK,
+                    city=existing.city,
+                    published_at=existing.published_at,
+                    observed_at=existing.observed_at,
+                    expires_at=existing.expires_at,
+                    is_active=False,
+                    raw_payload=prev_payload,
+                )
+                saved = self.offers.save_or_update(deactivated)
+                self.offers.execute("COMMIT" if own_transaction else "RELEASE SAVEPOINT social_sold")
+                updated.append(saved)
+            except Exception:
+                if own_transaction:
+                    self.offers.execute("ROLLBACK")
+                else:
+                    self.offers.execute("ROLLBACK TO SAVEPOINT social_sold")
+                    self.offers.execute("RELEASE SAVEPOINT social_sold")
+                raise
+        return True, updated
+
     def process_candidates(
         self,
         observation: ContentObservation,
@@ -283,18 +414,33 @@ class SocialOfferPipeline:
         обработки на итог не влияет; более старый пост попадает только в историю (FA69-04). Повторный сбор того же
         поста не подтверждает цену: время наблюдения остаётся прежним.
         """
+        seller_id, channel_id = self._ensure_seller_and_channel(observation)
+
+        # TG-06: reply-сообщение о продаже — событие изменения наличия исходного экземпляра.
+        is_sold_evt, sold_updated = self._handle_reply_sold_event(observation, seller_id, channel_id)
+        if is_sold_evt:
+            meta = dict(observation.raw_metadata or {})
+            meta["sold_event_handled"] = True
+            meta["sold_offers_updated"] = len(sold_updated)
+            observation.raw_metadata = meta
+            return sold_updated
+
         if not candidates:
             return []
 
-        seller_id, channel_id = self._ensure_seller_and_channel(observation)
         saved_offers: List[Offer] = []
-        for cand, basis in self._select_lines(candidates):
+        selected = self._select_lines(candidates)
+        is_multiline_summary = len(selected) >= 2
+        for cand, basis in selected:
             # Решение оператора могло появиться после разбора выше: идентичность перечитывается
             # и пишется под одной блокировкой писателя (FA69R-01)
             own_transaction = not self.conn.in_transaction
             self.offers.execute("BEGIN IMMEDIATE" if own_transaction else "SAVEPOINT social_offer")
             try:
-                saved = self._write_line(observation, seller_id, channel_id, cand, basis)
+                saved = self._write_line(
+                    observation, seller_id, channel_id, cand, basis,
+                    is_multiline_summary=is_multiline_summary,
+                )
                 self.offers.execute("COMMIT" if own_transaction else "RELEASE SAVEPOINT social_offer")
             except Exception:
                 if own_transaction:
@@ -314,14 +460,18 @@ class SocialOfferPipeline:
         channel_id: str,
         cand: ExtractedOfferCandidate,
         basis: Optional[Dict[str, Any]],
+        *,
+        is_multiline_summary: bool = False,
     ) -> Optional[Offer]:
-        """Запись одной строки; None — пост старее текущего и остался только в истории."""
+        """Запись одной строки; None — пост старее текущего (остался в истории) или отложен на модерацию."""
         meta = observation.raw_metadata or {}
+        platform = str(meta.get("platform") or "").lower()
         post_id = str(observation.post_id or "")
         post_time = self._post_time(observation)
         product, titles, pack = self._product_for(cand.raw_title, basis)
         city, condition = cand.city, cand.condition
         variant_id = self._candidate_variant_id(cand)
+        cand_instance_id = str(getattr(cand, "instance_id", None) or "").strip()
         external_sku = self._build_social_sku(product.id, city, condition, variant_id)
         existing = self.offers.find_social_line(
             channel_id,
@@ -330,12 +480,65 @@ class SocialOfferPipeline:
             condition,
             external_sku=(external_sku if variant_id else None),
         )
+        # TG-07: если у кандидата есть точный instance_id (например post:4273 из ссылки в сводке 4275),
+        # ищем существующий экземпляр по нему даже если product_id слегка отличался (например добавлен цвет).
+        if not existing and cand_instance_id.startswith("post:"):
+            linked_pid = cand_instance_id.split(":", 1)[1]
+            matches = self._find_offers_by_instance_or_post(channel_id, linked_pid)
+            if matches:
+                existing = matches[0]
+                external_sku = existing.external_sku or external_sku
+
+        # TG-07: неоднозначная идентификация Б/У экземпляра в сводке без ссылки на исходный пост -> модерация.
+        if (
+            not existing
+            and is_multiline_summary
+            and platform == "telegram"
+            and str(condition).lower() == str(Condition.USED).lower()
+            and not cand_instance_id
+        ):
+            ambiguous_rows = self.offers.fetchall(
+                """
+                SELECT id FROM offers
+                WHERE channel_id = ? AND product_id = ? AND city = ?
+                  AND LOWER(condition) = 'used' AND is_active = 1
+                  AND COALESCE(json_extract(raw_payload_json, '$.variant.instance_id'), '') != ''
+                """,
+                (channel_id, product.id, city),
+            )
+            if len(ambiguous_rows) >= 2:
+                mod_list = list(meta.get("moderation_items") or [])
+                mod_list.append({
+                    "title": cand.raw_title,
+                    "price": cand.price,
+                    "battery_pct": getattr(cand, "battery_pct", None),
+                    "reason": "ambiguous_used_instance",
+                    "matching_offer_ids": [r["id"] for r in ambiguous_rows],
+                })
+                meta["moderation_items"] = mod_list
+                observation.raw_metadata = meta
+                return None
+
         old_price = float(cand.old_price) if cand.old_price else None
         price = float(cand.price)
 
+        # TG-06: защита от повторной активации уже проданного экземпляра старым прайсом/сводкой.
+        if existing and existing.availability == Availability.OUT_OF_STOCK:
+            sold_at = str((existing.raw_payload or {}).get("sold_at") or "")
+            sold_by = str((existing.raw_payload or {}).get("sold_by_post_id") or "")
+            if sold_at and self._is_older_or_equal_ts(post_time, post_id, sold_at, sold_by, platform):
+                self.offers.add_price_observation(existing.id, price, old_price, post_time)
+                return None
+
+        later_sold = None
+        if cand_instance_id.startswith("post:"):
+            later_sold = self._find_later_sold_observation(
+                channel_id, cand_instance_id.split(":", 1)[1], post_time, post_id, platform
+            )
+
         previous_post = str((existing.raw_payload or {}).get("source_post_id") or "") if existing else ""
         same_post = bool(existing and post_id and previous_post == post_id)
-        if existing and not same_post and self._is_older(post_time, post_id, existing, previous_post, meta.get("platform")):
+        if existing and not same_post and self._is_older(post_time, post_id, existing, previous_post, platform):
             self.offers.add_price_observation(existing.id, price, old_price, post_time)
             return None
 
@@ -344,7 +547,10 @@ class SocialOfferPipeline:
         if same_post and existing.expires_at:
             expires_at = min(filter(None, (expires_at, existing.expires_at)), key=lambda v: _parse_iso_utc(v) or _EPOCH)
         expired = offer_expired(expires_at) or ContentObservation(expires_at=expires_at).is_expired()
-        availability = Availability.OUT_OF_STOCK if expired else cand.availability
+        if later_sold:
+            availability = Availability.OUT_OF_STOCK
+        else:
+            availability = Availability.OUT_OF_STOCK if expired else cand.availability
 
         observed_at = post_time
         record_history = True
@@ -361,21 +567,29 @@ class SocialOfferPipeline:
                     key=lambda v: _parse_iso_utc(v) or _EPOCH,
                 )
 
-        url = str(meta.get("post_url") or "").strip()
+        handle = str(meta.get("handle") or "").strip().lstrip("@")
+        url = ""
+        if cand_instance_id.startswith("post:") and handle and platform == "telegram":
+            # TG-07: ссылка на конкретный экземпляр ведёт на его исходное объявление (напр. /4273)
+            url = f"https://t.me/{handle}/{cand_instance_id.split(':', 1)[1]}"
+        if not url:
+            url = str(meta.get("post_url") or "").strip()
         if not url and same_post:
             url = existing.url
-        if not url and observation.post_id:
-            handle = str(meta.get("handle") or "").strip().lstrip("@")
-            if handle and meta.get("platform") == "telegram":
-                url = f"https://t.me/{handle}/{observation.post_id}"
+        if not url and observation.post_id and handle and platform == "telegram":
+            url = f"https://t.me/{handle}/{observation.post_id}"
 
         payload: Dict[str, Any] = {"source_post_id": post_id}
         if basis:
             payload["price_basis"] = {k: basis[k] for k in ("is_unit_price", "quantity", "unit", "pack")}
+        if later_sold:
+            payload["sold_at"] = later_sold["sold_at"]
+            payload["sold_by_post_id"] = later_sold["sold_by_post_id"]
         if variant_id:
             payload["variant_key"] = variant_id
             payload["variant_title"] = cand.raw_title
-            variant_attrs = {
+            prev_variant = dict((existing.raw_payload or {}).get("variant") or {}) if existing else {}
+            new_variant = {
                 k: v for k, v in {
                     "model_header": cand.model_header,
                     "ram": cand.ram,
@@ -385,17 +599,18 @@ class SocialOfferPipeline:
                     "region_or_kit": cand.region_or_kit,
                     "battery_pct": getattr(cand, "battery_pct", None),
                     "cosmetic_grade": getattr(cand, "cosmetic_grade", None),
-                    "instance_id": getattr(cand, "instance_id", None),
+                    "instance_id": cand_instance_id or None,
                 }.items() if v
             }
-            if variant_attrs:
-                payload["variant"] = variant_attrs
-        # TG-03: если позиция помечена как «ПРОДАНО» (OUT_OF_STOCK), деактивируем предложение в каталоге,
+            merged_variant = {**prev_variant, **new_variant}
+            if merged_variant:
+                payload["variant"] = merged_variant
+        # TG-03 / TG-06: если позиция помечена как «ПРОДАНО» (OUT_OF_STOCK), деактивируем предложение в каталоге,
         # сохраняя запись и историю цен.
-        is_sold_out = (cand.availability == Availability.OUT_OF_STOCK)
+        is_sold_out = (availability == Availability.OUT_OF_STOCK)
         offer = Offer(
             id=existing.id if existing else f"off_soc_{uuid.uuid4().hex[:12]}",
-            product_id=product.id,
+            product_id=existing.product_id if (existing and cand_instance_id.startswith("post:")) else product.id,
             seller_id=seller_id,
             channel_id=channel_id,
             external_sku=external_sku,
@@ -462,6 +677,12 @@ class SocialOfferPipeline:
         media_report: Optional[MediaReport] = None,
     ) -> List[Offer]:
         """Асинхронная обработка наблюдения с гибридным ИИ-fallback по тексту и Vision по изображениям (IG-20)."""
+        meta = observation.raw_metadata or {}
+        if meta.get("reply_to_post_id"):
+            from domain.instagram_price_parser import is_sold_status_text
+            if is_sold_status_text(observation.text or ""):
+                return self.process_candidates(observation, [])
+
         # 1. Детерминированные текстовые кандидаты (< 1 мс)
         candidates = list(SocialContentExtractor.extract_candidates(observation))
 

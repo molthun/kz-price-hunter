@@ -64,8 +64,13 @@ class InstagramPriceItem:
     instance_id: Optional[str] = None
 
     def variant_key(self) -> str:
-        """Стабильный ключ комплектации (IG-08 / IG-17 / IG-25 / TG-03): различает модель, память, SIM,
-        цветовую группу (независимо от порядка перечисления цветов), регион, состояние и экземпляр б/у (АКБ/оценка)."""
+        """Стабильный ключ комплектации (IG-08 / IG-17 / IG-25 / TG-03 / TG-07):
+        - Если у экземпляра есть точный instance_id (например, post:4273 из одиночного поста
+          или ссылки в ежедневной сводке), он является первичным стабильным ключом экземпляра,
+          чтобы одиночный пост и сводка ссылались на один и тот же offer.id.
+        - Иначе различает модель, память, SIM, цветовую группу, регион, состояние и АКБ/оценку."""
+        if self.instance_id and self.instance_id.strip():
+            return f"inst:{self.instance_id.strip().lower()}"
         base_source = self.model_header.strip() if (self.model_header and self.model_header.strip()) else self.title
         if not self.model_header and self.color:
             # Убираем несортированный цвет из базы title, чтобы перестановка цветов не меняла variant_key
@@ -81,7 +86,6 @@ class InstagramPriceItem:
             (self.condition or Condition.NEW).lower(),
             (f"bat:{self.battery_pct}" if self.battery_pct else ""),
             (f"grade:{self.cosmetic_grade}" if self.cosmetic_grade else ""),
-            (f"inst:{self.instance_id}" if self.instance_id else ""),
         ]
         return "|".join(p for p in parts if p)
 
@@ -562,10 +566,34 @@ def _extract_prices_from_line(line: str, in_price_block: bool = False) -> List[T
     return deduped
 
 
+_STORAGE_TYPO_FIX_RE = re.compile(r"\b(32|64|128|256|512|1024)\s*[bб]\b", re.I)
+
+
+def _normalize_storage_typos(text: str) -> str:
+    """TG-09: исправляет опечатки объёма памяти (128b / 256б → 128GB / 256GB), исключая дубли вроде '128b 128GB'."""
+    if not text:
+        return text
+    return _STORAGE_TYPO_FIX_RE.sub(r"\1GB", text)
+
+
+def is_sold_status_text(text: str) -> bool:
+    """TG-06: возвращает True, если основной текст сообщения — уведомление о продаже (ПРОДАНО/САТЫЛДЫ/SOLD)."""
+    if not text or not text.strip():
+        return False
+    cleaned = " ".join(text.split())
+    if not _SOLD_MARKER_RE.search(cleaned):
+        return False
+    # Убедимся, что это именно статус продажи, а не длинный многострочный прайс-лист
+    if len(cleaned) <= 120 and not _extract_prices_from_line(cleaned, in_price_block=False):
+        return True
+    return False
+
+
 def _clean_header_text(line: str) -> str:
     text = _URL_RE.sub("", line)
     text = _HANDLE_OR_TAG_RE.sub("", text)
     text = _LEADING_BULLET_RE.sub("", text)
+    text = _normalize_storage_typos(text)
     text = re.sub(r"[:\-–—•·\s]+$", "", text).strip()
     text = re.sub(r"[\s🔥⚡💥💎📱💻⌚🎧🎮📷🖥📺✨⭐️🌟📍✅☑️👇⬇️]+$", "", text).strip()
     return " ".join(text.split())
@@ -641,6 +669,8 @@ def _compose_title(
     region_kit: Optional[str],
     fallback_left: str = "",
 ) -> str:
+    base_model = _normalize_storage_typos(base_model)
+    fallback_left = _normalize_storage_typos(fallback_left)
     parts: List[str] = [base_model] if base_model else []
     base_low = base_model.lower()
     if ram and storage:
@@ -670,11 +700,19 @@ class InstagramPriceParser:
         *,
         default_city: str = "Все",
         default_condition: str = Condition.NEW,
+        line_post_links: Optional[Dict[int, str]] = None,
     ) -> List[InstagramPriceItem]:
         if not text or not text.strip():
             return []
 
         raw_lines = [ln.strip() for ln in text.splitlines()]
+        links_map: Dict[int, str] = {}
+        if line_post_links:
+            for k, v in line_post_links.items():
+                try:
+                    links_map[int(k)] = str(v).strip()
+                except (TypeError, ValueError):
+                    pass
         post_city = _detect_city(text, default=default_city)
         post_condition = _detect_condition(text, default=default_condition)
 
@@ -688,11 +726,12 @@ class InstagramPriceParser:
         current_header_region: Optional[str] = None
         current_header_battery: Optional[str] = None
         current_header_grade: Optional[str] = None
+        current_header_post_id: Optional[str] = None
         post_sold = False
         items: List[InstagramPriceItem] = []
         last_item_can_take_next_color = False
 
-        for raw_line in raw_lines:
+        for line_idx, raw_line in enumerate(raw_lines):
             if not raw_line:
                 last_item_can_take_next_color = False
                 continue
@@ -715,6 +754,7 @@ class InstagramPriceParser:
                     current_header_region = None
                     current_header_battery = None
                     current_header_grade = None
+                    current_header_post_id = None
                 continue
 
             prices = _extract_prices_from_line(
@@ -825,6 +865,7 @@ class InstagramPriceParser:
                     current_header_region = _extract_region_or_kit(cleaned)
                     current_header_battery = None
                     current_header_grade = None
+                    current_header_post_id = links_map.get(line_idx)
                     continue
 
                 # 5. Полный заголовок модели («🔥 iPhone 16 Pro Max (новые)», «📱 Samsung Galaxy S25 Ultra»)
@@ -845,6 +886,7 @@ class InstagramPriceParser:
                     current_header_region = _extract_region_or_kit(cleaned)
                     current_header_battery = None
                     current_header_grade = None
+                    current_header_post_id = links_map.get(line_idx)
                 continue
 
             # === Строка с ценой ===
@@ -961,6 +1003,7 @@ class InstagramPriceParser:
                 last_item_can_take_next_color = False
                 continue
 
+            linked_pid = links_map.get(line_idx) or current_header_post_id
             items.append(
                 InstagramPriceItem(
                     title=" ".join(full_title.split()),
@@ -980,6 +1023,7 @@ class InstagramPriceParser:
                     source_kind="rules",
                     battery_pct=battery_pct,
                     cosmetic_grade=cosmetic_grade,
+                    instance_id=(f"post:{linked_pid}" if linked_pid else None),
                 )
             )
             current_header_battery = None
@@ -990,6 +1034,7 @@ class InstagramPriceParser:
                 current_header = ""
                 current_section_sim = None
                 current_header_sim = None
+                current_header_post_id = None
                 current_header_storage = None
                 current_header_color = None
                 current_header_region = None

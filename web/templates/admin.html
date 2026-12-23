@@ -442,10 +442,14 @@
           .tg-chip.is-ai { background:rgba(147,51,234,0.12); color:#7e22ce; border-color:rgba(147,51,234,0.30); }
           .tg-chip.is-sold { background:rgba(239,68,68,0.12); color:#dc2626; border-color:rgba(239,68,68,0.32); }
           .tg-chip.is-bat { background:rgba(16,185,129,0.12); color:#059669; border-color:rgba(16,185,129,0.32); }
+          .tg-chip.is-wait { background:rgba(245,158,11,0.12); color:#b45309; border-color:rgba(245,158,11,0.34); }
+          .tg-chip.is-off { background:rgba(100,116,139,0.12); color:#475569; border-color:rgba(100,116,139,0.30); }
           [data-theme="dark"] .tg-chip.is-sim { color:#93c5fd; }
           [data-theme="dark"] .tg-chip.is-ai { color:#d8b4fe; }
           [data-theme="dark"] .tg-chip.is-sold { color:#fca5a5; }
           [data-theme="dark"] .tg-chip.is-bat { color:#6ee7b7; }
+          [data-theme="dark"] .tg-chip.is-wait { color:#fcd34d; }
+          [data-theme="dark"] .tg-chip.is-off { color:#cbd5e1; }
           .tg-price { font-weight:700; font-size:0.92rem; white-space:nowrap; text-align:right; color:var(--text); flex:0 0 auto; }
           .tg-old-price { display:block; font-size:0.76rem; font-weight:400; color:var(--muted); text-decoration:line-through; }
           .tg-rejected-box { margin-top:8px; padding:9px 11px; border-radius:8px; background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.36); color:var(--text); font-size:0.83rem; display:grid; gap:4px; }
@@ -462,16 +466,16 @@
           }
         </style>
         <summary class="tg-summary">
-          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.0)</span></span>
+          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.1)</span></span>
           <span id="tgStatusBadge" class="tg-status-pill">Автосбор Telegram активен</span>
         </summary>
         <div class="tg-body">
           <div class="tg-section">
             <div class="tg-section-title">1. Подключение и проверка Telegram-канала</div>
             <div class="tg-row">
-              <input id="tgHandleInput" class="tg-input tg-input-handle" type="text" placeholder="@formobilekz или https://t.me/formobilekz">
+              <input id="tgHandleInput" class="tg-input tg-input-handle" type="text" placeholder="@handle или https://t.me/channel">
               <select id="tgSellerSelect" class="tg-select tg-select-seller"><option value="">Выберите магазин…</option></select>
-              <input id="tgCityInput" class="tg-input tg-input-city" type="text" value="Караганда" placeholder="Город канала">
+              <input id="tgCityInput" class="tg-input tg-input-city" type="text" value="" placeholder="Город канала">
             </div>
             <div class="tg-row">
               <button type="button" class="btn-secondary" onclick="checkTelegramAccessAdmin()">Проверить канал</button>
@@ -483,7 +487,7 @@
             <div class="tg-section-title">2. Предпросмотр разбора прайса (без записи в БД)</div>
             <textarea id="tgPreviewText" class="tg-textarea" rows="4" placeholder="Вставьте текст публикации или нажмите «Загрузить пост» с канала…"></textarea>
             <div class="tg-row">
-              <input id="tgPreviewCity" class="tg-input tg-input-city" type="text" value="Караганда" placeholder="Город">
+              <input id="tgPreviewCity" class="tg-input tg-input-city" type="text" value="" placeholder="Город (необяз.)">
               <button type="button" class="btn-primary" onclick="previewTelegramPriceAdmin()">Разобрать прайс</button>
               <button type="button" class="btn-secondary" onclick="previewTelegramPriceAdmin(true)">Загрузить пост с канала</button>
               <label class="tg-ai-toggle" title="При неполном разборе подключить локальную модель qwen3.5:9b с проверкой цен по тексту">
@@ -3854,15 +3858,36 @@
         badgeEl.textContent = `Активных каналов: ${activeCnt} из ${items.length}`;
       }
       if (!items.length) { listEl.textContent = 'Telegram-источников пока нет.'; return; }
-      listEl.innerHTML = items.map(s => `
+      listEl.innerHTML = items.map(s => {
+        const stRaw = String(s.last_status || '').toUpperCase();
+        let stateLabel = 'Ожидает первого сбора';
+        let stateCls = 'is-wait';
+        let connLabel = 'Подключён';
+        let connCls = 'is-sim';
+        if (!s.enabled) {
+          connLabel = 'Отключён';
+          connCls = 'is-off';
+          stateLabel = s.last_fetch_at ? 'Сбор приостановлен' : 'Не собирался';
+          stateCls = 'is-off';
+        } else if (s.last_error || stRaw.startsWith('ERROR') || stRaw === 'RATE_LIMITED') {
+          stateLabel = 'Ошибка';
+          stateCls = 'is-sold';
+        } else if (s.last_fetch_at && (stRaw === 'OK' || stRaw === 'EMPTY')) {
+          stateLabel = 'Успешно собран';
+          stateCls = 'is-bat';
+        }
+        return `
         <div class="tg-source-row">
           <div style="min-width:0; flex:1 1 220px;">
-            <strong>@${_tgEsc(s.handle)}</strong>
-            <span style="opacity:.8;">· ${_tgEsc(s.seller_name || '—')}</span>
-            <span class="tg-chip" style="margin-left:4px;">${_tgEsc(s.city || 'Все города')}</span>
-            <div class="tg-meta" style="margin-top:3px;">
-              ${s.enabled ? 'включён' : 'выключен'} · статус: ${_tgEsc(s.last_status || 'ожидает')} · предложений: ${Number(s.active_offers || 0)}
-              ${s.last_fetch_at ? ` · сбор: ${_tgEsc(String(s.last_fetch_at).slice(0, 16))}` : ''}
+            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:5px;">
+              <strong>@${_tgEsc(s.handle)}</strong>
+              <span style="opacity:.8;">· ${_tgEsc(s.seller_name || '—')}</span>
+              <span class="tg-chip">${_tgEsc(s.city || 'Все города')}</span>
+              <span class="tg-chip ${connCls}">${connLabel}</span>
+              <span class="tg-chip ${stateCls}">${stateLabel}</span>
+            </div>
+            <div class="tg-meta" style="margin-top:4px;">
+              Активных товаров: ${Number(s.active_offers || 0)}${s.last_fetch_at ? ` · последний сбор: ${_tgEsc(String(s.last_fetch_at).slice(0, 16))}` : ' · сбор ещё не запускался'}
             </div>
             ${s.last_error ? `<div style="color:#dc2626; font-size:0.84em; margin-top:2px;">${_tgEsc(s.last_error)}</div>` : ''}
           </div>
@@ -3871,7 +3896,8 @@
             <button type="button" class="btn-secondary" onclick="toggleTelegramSource('${_tgEsc(s.id)}', ${s.enabled ? 'false' : 'true'})">${s.enabled ? 'Отключить' : 'Включить'}</button>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     } catch (e) { listEl.textContent = 'Ошибка сети'; }
   };
   window.checkTelegramAccessAdmin = async function() {
@@ -3922,10 +3948,15 @@
     if (!txt || !tbl) return;
     meta.textContent = (useAi && useAi.checked) ? 'Разбираем прайс (правила + ИИ)…' : 'Разбираем прайс…';
     try {
+      const channelHandle = (handleInp && handleInp.value.trim()) || '';
+      if (fromChannel && !channelHandle) {
+        meta.textContent = 'Укажите @handle или ссылку на Telegram-канал в поле выше.';
+        return;
+      }
       const payload = {
         text: fromChannel ? '' : txt.value,
-        handle: fromChannel ? ((handleInp && handleInp.value.trim()) || 'formobilekz') : '',
-        city: (city && city.value) || 'Все',
+        handle: fromChannel ? channelHandle : '',
+        city: (city && city.value.trim()) || 'Все',
         use_ai: Boolean(useAi && useAi.checked),
       };
       const res = await fetch('/api/v2/admin/telegram/preview', {
@@ -3992,7 +4023,7 @@
   window.runTelegramSourceFetch = async function(id) {
     const res = await fetch('/api/v2/admin/telegram/sources/' + encodeURIComponent(id) + '/fetch', { method: 'POST' });
     const d = await res.json();
-    alert(d.ok ? `Сбор завершён: постов ${d.result.posts}, предложений ${d.result.offers}, без изменений ${d.result.unchanged}` : `Ошибка: ${(d.result && d.result.error) || d.error || 'недоступно'}`);
+    alert(d.ok ? `Сбор завершён: постов ${d.result.posts}, активных товаров в канале ${d.result.active_offers}, продано ${d.result.sold_events || 0}, без изменений ${d.result.unchanged}` : `Ошибка: ${(d.result && d.result.error) || d.error || 'недоступно'}`);
     window.loadTelegramSourcesAdmin();
   };
 </script>

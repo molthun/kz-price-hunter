@@ -63,6 +63,9 @@ class FetchedPost:
     platform: str = ""
     channel_handle: str = ""
     post_url: Optional[str] = None
+    reply_to_post_id: Optional[str] = None
+    reply_to_text: str = ""
+    inline_post_links: Dict[int, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -229,6 +232,44 @@ class TelegramChannelConnector:
             raise ConnectorUnavailable(f"Telegram: ошибка источника (HTTP {status})")
         return self.parse_posts(_response_text(response), handle)
 
+    @staticmethod
+    def _extract_channel_post_id(href: str, handle: str) -> Optional[str]:
+        """Извлекает post_id из ссылки https://t.me/<handle>/<post_id> того же канала."""
+        if not href:
+            return None
+        m = re.search(r"(?:https?://)?(?:t\.me|telegram\.me)/(?:s/)?([A-Za-z0-9_]+)/(\d+)(?:[/?#]|$)", href.strip())
+        if not m:
+            m = re.match(r"^/([A-Za-z0-9_]+)/(\d+)(?:[/?#]|$)", href.strip())
+        if not m:
+            return None
+        link_handle, linked_id = m.group(1), m.group(2)
+        if handle and link_handle.lower() != handle.lower():
+            return None
+        return linked_id
+
+    @classmethod
+    def _extract_inline_post_links(cls, text_node: Any, handle: str) -> Dict[int, str]:
+        """TG-07: возвращает карту {line_idx: linked_post_id} для ссылок на посты канала внутри текста."""
+        if text_node is None:
+            return {}
+        anchors = text_node.select("a[href]")
+        if not anchors:
+            return {}
+        has_channel_link = any(cls._extract_channel_post_id(a.get("href") or "", handle) for a in anchors)
+        if not has_channel_link:
+            return {}
+        clone = make_soup(str(text_node))
+        for a in clone.select("a[href]"):
+            linked_id = cls._extract_channel_post_id(a.get("href") or "", handle)
+            if linked_id:
+                a.string = f"{a.get_text(' ', strip=True)} __TGPOST_{linked_id}__"
+        links: Dict[int, str] = {}
+        for idx, line in enumerate(clone.get_text("\n").strip().splitlines()):
+            m = re.search(r"__TGPOST_(\d+)__", line)
+            if m:
+                links[idx] = m.group(1)
+        return links
+
     def parse_posts(self, html: str, handle: str) -> List[FetchedPost]:
         """Разбор страницы t.me/s/<handle>. Пустая страница — пустой список, не ошибка."""
         soup = make_soup(html or "")
@@ -241,14 +282,34 @@ class TelegramChannelConnector:
             post_id = data_post.split("/", 1)[1].strip()
             if not post_id or post_id in seen:
                 continue
-            text_node = node.select_one(".tgme_widget_message_text")
+
+            # TG-06: отличаем цитируемое объявление (.tgme_widget_message_reply) от основного текста сообщения.
+            reply_node = node.select_one("a.tgme_widget_message_reply, .tgme_widget_message_reply")
+            reply_to_post_id = (
+                self._extract_channel_post_id(reply_node.get("href") or "", handle)
+                if reply_node is not None else None
+            )
+            reply_to_text = reply_node.get_text(" ", strip=True)[:300] if reply_node is not None else ""
+
+            text_node = node.select_one(".tgme_widget_message_text.js-message_text")
+            if text_node is None:
+                for cand_node in node.select(".tgme_widget_message_text"):
+                    if cand_node.find_parent(class_="tgme_widget_message_reply") is None:
+                        text_node = cand_node
+                        break
             text = text_node.get_text("\n").strip() if text_node else ""
+            inline_post_links = self._extract_inline_post_links(text_node, handle)
+
             media_urls: List[str] = []
             for photo in node.select(".tgme_widget_message_photo_wrap"):
+                if photo.find_parent(class_="tgme_widget_message_reply") is not None:
+                    continue
                 match = re.search(r"url\((?:'|\")?(.*?)(?:'|\")?\)", photo.get("style") or "")
                 if match:
                     media_urls.append(match.group(1).strip())
             for video in node.select(".tgme_widget_message_video_player video"):
+                if video.find_parent(class_="tgme_widget_message_reply") is not None:
+                    continue
                 if video.get("src"):
                     media_urls.append(video["src"])
             if not text and not media_urls:
@@ -264,6 +325,9 @@ class TelegramChannelConnector:
                 platform=self.platform,
                 channel_handle=handle,
                 post_url=f"https://t.me/{handle}/{post_id}",
+                reply_to_post_id=reply_to_post_id,
+                reply_to_text=reply_to_text,
+                inline_post_links=inline_post_links,
             ))
         return posts
 
@@ -489,7 +553,10 @@ def posts_to_observations(
     for post in posts:
         platform = post.platform or source.platform
         handle = post.channel_handle or source.handle
-        content_hash = compute_post_content_hash(post.text, post.media_urls)
+        hash_text = post.text or ""
+        if post.reply_to_post_id:
+            hash_text = f"reply:{post.reply_to_post_id}\n{hash_text}"
+        content_hash = compute_post_content_hash(hash_text, post.media_urls)
         # Для постов Instagram с известной датой публикации задаём автоматический TTL (7 дней),
         # чтобы устаревшие прайсы не висели вечно (IG-04).
         expires_at = None
@@ -520,6 +587,10 @@ def posts_to_observations(
                 "source_id": source.id,
                 "source_city": (source.city or "").strip(),
                 "content_hash": content_hash,
+                **({"reply_to_post_id": post.reply_to_post_id} if post.reply_to_post_id else {}),
+                **({"reply_to_text": post.reply_to_text} if post.reply_to_text else {}),
+                **({"inline_post_links": {str(k): v for k, v in post.inline_post_links.items()}}
+                   if post.inline_post_links else {}),
             },
         ))
     return observations

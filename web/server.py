@@ -3773,33 +3773,39 @@ async def admin_telegram_preview_handler(request):
     city = str((body or {}).get("city") or "Все").strip() or "Все"
     use_ai = bool((body or {}).get("use_ai", False))
     loaded_from_channel = False
+    chosen_links = None
 
     if not text and handle:
         from domain.social_connector import TelegramChannelConnector
+        from domain.instagram_price_parser import is_sold_status_text
         posts = await asyncio.to_thread(TelegramChannelConnector().fetch, handle)
         if not posts:
             return web.json_response(
                 {"ok": False, "error": f"В канале @{handle.lstrip('@')} не найдено публичных постов"},
                 status=404,
             )
-        # Предпочитаем самый свежий пост, в котором есть ценовые маркеры (₸/тг/000)
+        # Предпочитаем самый свежий пост с прайсом (пропускаем reply-уведомления «ПРОДАНО»)
         chosen = None
-        for p in posts:
+        for p in reversed(posts):
             pt = (p.text or "").strip()
-            if pt and any(tok in pt.lower() for tok in ("₸", "тг", "000", "продан", "цена")):
+            if not pt or (p.reply_to_post_id and is_sold_status_text(pt)):
+                continue
+            if any(tok in pt.lower() for tok in ("₸", "тг", "000", "цена")):
                 chosen = p
                 break
         if chosen is None:
-            for p in posts:
-                if (p.text or "").strip():
+            for p in reversed(posts):
+                pt = (p.text or "").strip()
+                if pt and not (p.reply_to_post_id and is_sold_status_text(pt)):
                     chosen = p
                     break
         if chosen is None:
             return web.json_response(
-                {"ok": False, "error": f"В последних постах @{handle.lstrip('@')} нет текста"},
+                {"ok": False, "error": f"В последних постах @{handle.lstrip('@')} нет текста с прайсом"},
                 status=404,
             )
         text = (chosen.text or "").strip()
+        chosen_links = chosen.inline_post_links or None
         loaded_from_channel = True
 
     if not text:
@@ -3835,7 +3841,9 @@ async def admin_telegram_preview_handler(request):
             payload["raw_text"] = text
         return web.json_response(payload)
 
-    items = await asyncio.to_thread(InstagramPriceParser.parse, text, default_city=city)
+    items = await asyncio.to_thread(
+        InstagramPriceParser.parse, text, default_city=city, line_post_links=chosen_links
+    )
     payload = {
         "ok": True,
         "count": len(items),

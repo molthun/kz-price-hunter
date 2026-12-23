@@ -332,5 +332,223 @@ class TestTelegramPipelineIntegration(unittest.TestCase):
         self.assertEqual(res["posts_sample"], 1)
 
 
+class TestTelegramV701AcceptanceFixes(unittest.TestCase):
+    """TG-06..TG-09: регрессионные и интеграционные тесты по замечаниям приёмки v7.0.0."""
+
+    def test_tg06_reply_sold_html_parsing_separates_quote_and_main_text(self):
+        html = """
+        <div class="tgme_widget_message" data-post="formobilekz/4269">
+          <a class="tgme_widget_message_reply" href="https://t.me/formobilekz/4098">
+            <div class="tgme_widget_message_text js-message_reply_text">
+              📱 iPhone 16 Pro Max 512Gb 🔋 89% 💵 400 000₸ Внешнее состояние 10/10
+            </div>
+          </a>
+          <div class="tgme_widget_message_text js-message_text">❌<br/>ПРОДАНО</div>
+          <time datetime="2026-12-20T12:00:00+00:00"></time>
+        </div>
+        """
+        posts = TelegramChannelConnector().parse_posts(html, "formobilekz")
+        self.assertEqual(len(posts), 1)
+        p = posts[0]
+        self.assertEqual(p.post_id, "4269")
+        self.assertEqual(p.reply_to_post_id, "4098")
+        self.assertIn("ПРОДАНО", p.text)
+        self.assertNotIn("400 000", p.text)
+
+    def test_tg06_reply_sold_deactivates_original_idempotent_and_blocks_old_reactivation(self):
+        conn = _make_memory_db()
+        src = _seed_fourmobile(conn)
+        conn_obj = TelegramChannelConnector()
+
+        # 1. Исходный пост 4098 публикуется 18 декабря
+        post_4098 = FetchedPost(
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="formobilekz",
+            post_id="4098",
+            post_url="https://t.me/formobilekz/4098",
+            text="📱\niPhone 16 Pro Max 512Gb\n🔋\n89%\nВнешнее состояние 10/10\n💵\n400 000₸",
+            published_at="2026-12-18T10:00:00+00:00",
+        )
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[post_4098]):
+            r1 = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(r1.active_offers, 1)
+
+        orig = conn.execute(
+            "SELECT id, price, is_active, availability FROM offers WHERE channel_id = ?",
+            ("chan_fourmobile_telegram_formobilekz",),
+        ).fetchone()
+        self.assertEqual(orig["is_active"], 1)
+        orig_id = orig["id"]
+
+        # 2. Посты 4269 и 4270 (дубль) отвечают «❌ ПРОДАНО» на 4098;
+        # пост 4277 отвечает «ПРОДАНО» на ранее не виденный 4022 (не должен создавать оффер!)
+        reply_posts = [
+            FetchedPost(
+                platform=SocialPlatform.TELEGRAM,
+                channel_handle="formobilekz",
+                post_id="4269",
+                post_url="https://t.me/formobilekz/4269",
+                text="❌\nПРОДАНО",
+                published_at="2026-12-20T12:00:00+00:00",
+                reply_to_post_id="4098",
+                reply_to_text="iPhone 16 Pro Max 512Gb 400 000₸",
+            ),
+            FetchedPost(
+                platform=SocialPlatform.TELEGRAM,
+                channel_handle="formobilekz",
+                post_id="4270",
+                post_url="https://t.me/formobilekz/4270",
+                text="❌\nПРОДАНО",
+                published_at="2026-12-20T12:01:00+00:00",
+                reply_to_post_id="4098",
+                reply_to_text="iPhone 16 Pro Max 512Gb 400 000₸",
+            ),
+            FetchedPost(
+                platform=SocialPlatform.TELEGRAM,
+                channel_handle="formobilekz",
+                post_id="4277",
+                post_url="https://t.me/formobilekz/4277",
+                text="❌\nПРОДАНО",
+                published_at="2026-12-20T13:00:00+00:00",
+                reply_to_post_id="4022",
+                reply_to_text="iPhone 16 Pro 256Gb 390 000₸",
+            ),
+        ]
+        with patch.object(TelegramChannelConnector, "fetch", return_value=reply_posts):
+            r2 = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(r2.sold_events, 3)
+            self.assertEqual(r2.active_offers, 0)
+
+        rows = conn.execute(
+            "SELECT id, is_active, availability FROM offers WHERE channel_id = ?",
+            ("chan_fourmobile_telegram_formobilekz",),
+        ).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], orig_id)
+        self.assertEqual(rows[0]["is_active"], 0)
+        self.assertEqual(rows[0]["availability"], Availability.OUT_OF_STOCK)
+
+        # История цен сохранена и не раздута повторными уведомлениями
+        hist = conn.execute(
+            "SELECT price FROM offer_price_history WHERE offer_id = ?", (orig_id,)
+        ).fetchall()
+        self.assertEqual(len(hist), 1)
+        self.assertEqual(int(hist[0]["price"]), 400000)
+
+        # 3. Старая сводка (от 19 декабря — ДО продажи 20 декабря) со ссылкой на 4098 не реактивирует товар!
+        old_summary = FetchedPost(
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="formobilekz",
+            post_id="4150",
+            post_url="https://t.me/formobilekz/4150",
+            text="Б/У Устройства:\n📱\niPhone 16 Pro Max 512Gb\n🔋\n89%-400.000₸(чёрный)",
+            published_at="2026-12-19T09:00:00+00:00",
+            inline_post_links={2: "4098"},
+        )
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[old_summary]):
+            r3 = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(r3.active_offers, 0)
+
+        after_old = conn.execute("SELECT is_active, availability FROM offers WHERE id = ?", (orig_id,)).fetchone()
+        self.assertEqual(after_old["is_active"], 0)
+        self.assertEqual(after_old["availability"], Availability.OUT_OF_STOCK)
+
+    def test_tg07_single_post_4273_and_summary_4275_share_same_offer_id(self):
+        conn = _make_memory_db()
+        src = _seed_fourmobile(conn)
+        html = """
+        <div class="tgme_widget_message" data-post="formobilekz/4273">
+          <div class="tgme_widget_message_text js-message_text">
+            📱<br/>iPhone 15 128Gb<br/>🔋<br/>76%<br/>💵<br/>200 000₸<br/>Внешнее состояние 10/10
+          </div>
+          <time datetime="2026-12-20T09:00:00+00:00"></time>
+        </div>
+        <div class="tgme_widget_message" data-post="formobilekz/4275">
+          <div class="tgme_widget_message_text js-message_text">
+            20.12.2026<br/>Б/У Устройства:<br/>📱<br/><a href="https://t.me/formobilekz/4273">iPhone 15 128Gb</a><br/>🔋<br/>76%-190.000₸(чёрный)<br/>📱<br/><a href="https://t.me/formobilekz/4259">iPhone 11 128Gb</a><br/>🔋<br/>72%-80.000₸(фиолетовый)
+          </div>
+          <time datetime="2026-12-20T11:00:00+00:00"></time>
+        </div>
+        """
+        parsed = TelegramChannelConnector().parse_posts(html, "formobilekz")
+        self.assertEqual(len(parsed), 2)
+        self.assertIn("4273", parsed[1].inline_post_links.values())
+
+        with patch.object(TelegramChannelConnector, "fetch", return_value=parsed):
+            res = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(res.status, "OK")
+            # Уникальных активных товаров ровно 2 (4273 и 4259), НЕ 3!
+            self.assertEqual(res.active_offers, 2)
+
+        rows = conn.execute(
+            "SELECT id, price, url, raw_payload_json FROM offers WHERE channel_id = ? ORDER BY price DESC",
+            ("chan_fourmobile_telegram_formobilekz",),
+        ).fetchall()
+        self.assertEqual(len(rows), 2)
+        ip15 = rows[0]
+        self.assertEqual(int(ip15["price"]), 190000)
+        self.assertEqual(ip15["url"], "https://t.me/formobilekz/4273")
+        self.assertIn("10/10", ip15["raw_payload_json"])
+        self.assertIn("post:4273", ip15["raw_payload_json"])
+
+        hist = conn.execute(
+            "SELECT price FROM offer_price_history WHERE offer_id = ? ORDER BY observed_at",
+            (ip15["id"],),
+        ).fetchall()
+        self.assertEqual([int(h["price"]) for h in hist], [200000, 190000])
+
+    def test_tg07_ambiguous_used_summary_without_link_goes_to_moderation(self):
+        conn = _make_memory_db()
+        src = _seed_fourmobile(conn)
+        two_posts = [
+            FetchedPost(
+                platform=SocialPlatform.TELEGRAM,
+                channel_handle="formobilekz",
+                post_id="4045",
+                post_url="https://t.me/formobilekz/4045",
+                text="📱\niPhone 11 128Gb\n🔋\n72%\n💵\n80 000₸",
+                published_at="2026-12-19T08:00:00+00:00",
+            ),
+            FetchedPost(
+                platform=SocialPlatform.TELEGRAM,
+                channel_handle="formobilekz",
+                post_id="4047",
+                post_url="https://t.me/formobilekz/4047",
+                text="📱\niPhone 11 128Gb\n🔋\n72%\n💵\n80 000₸",
+                published_at="2026-12-19T09:00:00+00:00",
+            ),
+        ]
+        with patch.object(TelegramChannelConnector, "fetch", return_value=two_posts):
+            r1 = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(r1.active_offers, 2)
+
+        # Сводка без ссылок на конкретный пост — неоднозначный iPhone 11 128Gb не должен плодить 3-й дубль
+        summary_no_links = FetchedPost(
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="formobilekz",
+            post_id="4280",
+            post_url="https://t.me/formobilekz/4280",
+            text="Б/У Устройства:\n📱\niPhone 11 128Gb\n🔋\n72%-79.000₸\n📱\niPhone 12 128Gb\n🔋\n81%-115.000₸",
+            published_at="2026-12-20T12:00:00+00:00",
+        )
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[summary_no_links]):
+            r2 = social_ingest.ingest_source(src, conn=conn)
+            # Добавился только однозначный iPhone 12 (итого 3: 4045, 4047 и iPhone 12; дубль iPhone 11 не создан)
+            self.assertEqual(r2.active_offers, 3)
+
+    def test_tg08_admin_template_has_no_hardcoded_karaganda_default(self):
+        with open("web/templates/admin.html", encoding="utf-8") as f:
+            html = f.read()
+        self.assertNotIn('id="tgCityInput" class="tg-input tg-input-city" type="text" value="Караганда"', html)
+        self.assertNotIn('id="tgPreviewCity" class="tg-input tg-input-city" type="text" value="Караганда"', html)
+
+    def test_tg09_storage_typo_128b_normalized_without_duplicate(self):
+        text = "📱\niPhone 15 Pro 128b\n🔋\n89%\nВнешнее состояние 10/10\n💵\n345.000₸"
+        items = InstagramPriceParser.parse(text, default_city="Караганда")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].title, "iPhone 15 Pro 128GB")
+        self.assertNotIn("128b", items[0].title.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

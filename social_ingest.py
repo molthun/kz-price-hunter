@@ -48,6 +48,8 @@ class IngestResult:
     updated: int = 0
     candidates: int = 0
     offers: int = 0
+    sold_events: int = 0
+    active_offers: int = 0
     error: str = ""
     # Сбой фото не отменяет успешный текстовый сбор, но виден отдельно (FA69-02)
     media_attempted: int = 0
@@ -68,6 +70,8 @@ class IngestResult:
             "updated": self.updated,
             "candidates": self.candidates,
             "offers": self.offers,
+            "sold_events": self.sold_events,
+            "active_offers": self.active_offers,
             "error": self.error,
             "media_attempted": self.media_attempted,
             "media_fetched": self.media_fetched,
@@ -121,11 +125,21 @@ def _ingest_source(source: SocialSource,
         posts = active_connector.fetch(source.handle)
         result.posts = len(posts)
         observations = posts_to_observations(posts, source, observed_at=now_iso)
+        # TG-06 / TG-07: обрабатываем посты в хронологическом порядке (от старых к новым),
+        # чтобы исходные объявления, ежедневные сводки и уведомления «ПРОДАНО» шли последовательно.
+        observations.sort(
+            key=lambda obs: (
+                obs.published_at or "",
+                int(obs.post_id) if str(obs.post_id or "").isdigit() else 0,
+                str(obs.post_id or ""),
+            )
+        )
 
         from domain.social_pipeline import SocialOfferPipeline
         pipeline = SocialOfferPipeline(conn)
         candidate_count = 0
         offer_count = 0
+        sold_event_count = 0
         unchanged_count = 0
         updated_count = 0
         for observation in observations:
@@ -144,12 +158,25 @@ def _ingest_source(source: SocialSource,
             candidate_count += len(candidates)
             created_offers = pipeline.process_candidates(observation, candidates)
             conn.commit()
-            offer_count += len(created_offers)
+            if (observation.raw_metadata or {}).get("sold_event_handled"):
+                sold_event_count += 1
+            else:
+                offer_count += len(created_offers)
         result.observations = len(observations) - unchanged_count
         result.unchanged = unchanged_count
         result.updated = updated_count
         result.candidates = candidate_count
         result.offers = offer_count
+        result.sold_events = sold_event_count
+        if source.channel_id:
+            try:
+                row = conn.execute(
+                    "SELECT COUNT(*) FROM offers WHERE channel_id = ? AND is_active = 1",
+                    (source.channel_id,),
+                ).fetchone()
+                result.active_offers = int(row[0] or 0) if row else 0
+            except Exception:
+                result.active_offers = 0
 
         if not posts:
             result.status = IngestStatus.EMPTY
