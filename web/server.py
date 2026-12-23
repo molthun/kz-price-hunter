@@ -3769,17 +3769,41 @@ async def admin_instagram_preview_handler(request):
         return web.json_response({"ok": False, "error": "Некорректный JSON"}, status=400)
     text = str((body or {}).get("text") or (body or {}).get("caption") or "").strip()
     city = str((body or {}).get("city") or "Все").strip() or "Все"
+    use_ai = bool((body or {}).get("use_ai", False))
     if not text:
         return web.json_response({"ok": False, "error": "Вставьте текст публикации для разбора"}, status=400)
     if len(text) > 20000:
         return web.json_response({"ok": False, "error": "Текст слишком длинный (до 20 000 символов)"}, status=400)
 
-    from domain.instagram_price_parser import InstagramPriceParser, compute_post_content_hash
+    from domain.instagram_price_parser import (
+        InstagramPriceParser,
+        compute_post_content_hash,
+        parse_with_ai_router_async,
+    )
+    if use_ai:
+        res = await parse_with_ai_router_async(text, default_city=city, allow_ai=True)
+        items = res["items"]
+        return web.json_response({
+            "ok": True,
+            "count": len(items),
+            "content_hash": compute_post_content_hash(text),
+            "source": res["source"],
+            "ai_used": res["ai_used"],
+            "provider": res["provider"],
+            "model": res["model"],
+            "latency_ms": res["latency_ms"],
+            "items": [it.to_dict() for it in items],
+        })
+
     items = await asyncio.to_thread(InstagramPriceParser.parse, text, default_city=city)
     return web.json_response({
         "ok": True,
         "count": len(items),
         "content_hash": compute_post_content_hash(text),
+        "source": "deterministic",
+        "ai_used": False,
+        "provider": None,
+        "model": None,
         "items": [it.to_dict() for it in items],
     })
 

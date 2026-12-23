@@ -470,9 +470,11 @@ class SocialContentExtractor:
         global_city = cls._detect_city(raw_text)
         global_condition = cls._detect_condition(raw_text)
 
-        # IG-02 / IG-15: для публикаций Instagram результат специализированного текстового парсера
+        # IG-02 / IG-15 / IG-17: для публикаций Instagram результат специализированного текстового парсера
         # InstagramPriceParser является окончательным (включая пустой список []), чтобы отклонённые
         # им ложные цены (первый взнос, ежемесячный платёж, рассрочка) не попадали в старый fallback.
+        # Для многострочных прайсов Telegram (с заголовками моделей / SIM / цветами) также применяем
+        # InstagramPriceParser, чтобы сохранять все комплектации и цвета без потери.
         # Обработка Vision/OCR при этом выполняется независимо в SocialOfferPipeline.
         platform = str((observation.raw_metadata or {}).get("platform") or "").lower()
         if platform == "instagram":
@@ -504,6 +506,37 @@ class SocialContentExtractor:
                     )
                 )
             return candidates
+
+        if platform == "telegram" and len(lines) >= 3:
+            from domain.instagram_price_parser import InstagramPriceParser
+            tg_items = InstagramPriceParser.parse(
+                raw_text,
+                default_city=global_city,
+                default_condition=global_condition,
+            )
+            if len(tg_items) >= 2 and any(it.model_header or it.sim_config or it.color for it in tg_items):
+                for it in tg_items:
+                    candidates.append(
+                        ExtractedOfferCandidate(
+                            raw_title=it.title,
+                            price=it.price,
+                            old_price=it.old_price,
+                            condition=it.condition,
+                            city=it.city,
+                            availability=it.availability,
+                            confidence=it.confidence,
+                            expires_at=default_expires,
+                            raw_snippet=it.raw_line,
+                            variant_key=it.variant_key(),
+                            model_header=it.model_header or None,
+                            storage=it.storage,
+                            ram=it.ram,
+                            sim_config=it.sim_config,
+                            color=it.color,
+                            region_or_kit=it.region_or_kit,
+                        )
+                    )
+                return candidates
 
         for line in lines:
             # Skip pure contact or hashtag lines

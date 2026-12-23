@@ -153,6 +153,13 @@
 - 🧪 Добавлены полные интеграционные тесты `test_ig17_*` на SQLite `:memory:` (32/32 `offers`, 32 `offer_price_history`, идемпотентность, точечное обновление 1 цены, отсутствие ложных скидок, инвариантность к порядку строк).
 - 🚀 Кандидат **`v6.99.7`** опубликован в отдельной ветке `candidate/v6.99.7` (без публикации в `origin/main`) для финальной приёмки Codex.
 
+### Этапы IG-18..IG-22: гибридный ИИ-разбор прайсов (v6.99.8, 23.12.2026)
+- ✅ **IG-17 (расширение на Telegram):** многострочные прайсы Telegram в `domain/social_content.py` также сохраняют все варианты SIM и цветов через `InstagramPriceParser` + `variant_key`.
+- ✅ **IG-18 (`ai_router.py`):** добавлена задача `social_price_parse` (`audience=INTERNAL`, `fallback=False`, `cache_ttl=6h`, локальная модель `qwen3.5:9b`, `untrusted_block`).
+- ✅ **IG-19 (`domain/instagram_price_parser.py`):** реализован `parse_with_ai_router_async()` и строгий валидатор `_validate_ai_price_payload()` (проверка цены по тексту, блокировка взносов/рассрочки на уровне строк, запрет выдуманных SIM, дедупликация по `variant_key`, 0 вызовов ИИ при срабатывании правил).
+- ✅ **IG-20 (`social_pipeline.py`, `web/server.py`, `admin.html`):** гибридный ИИ-fallback встроен в `process_observation_async()` и в `/api/v2/admin/instagram/preview` (`use_ai=true`, чекбокс `🤖 ИИ-fallback` в `/admin` с индикацией источника и задержки).
+- ✅ **IG-21/IG-22:** 114/114 изолированных тестов OK, `release_gate.py secrets` OK, чистый образ `v6.99.8` развёрнут на стенде, ветка кандидата `candidate/v6.99.8` опубликована на GitHub (без публикации в `origin/main`) для контрольной приёмки Codex.
+
 - Проверить корректность Business Discovery клиента (mocked Graph API: одиночный пост, карусель `children`, 400 личный аккаунт, 429 rate-limit, отсутствие секретов в логах/ошибках).
 - Проверить `InstagramPriceParser` на реальном контрольном прайсе `DhO_C0vqY0-` и пограничных кейсах (RU/KZ, SIM/eSIM, цвета, защита от ложных цен и выдуманных характеристик).
 - Проверить инварианты IG-04: повторное чтение неизменённого поста НЕ продлевает `observed_at` и `expires_at`; разные комплектации (`eSIM` vs `SIM+eSIM`) не смешиваются; нет ложных `old_price`; не создаётся дубликат `seller_self_65d8db6611`.

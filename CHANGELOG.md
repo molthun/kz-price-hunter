@@ -3,6 +3,15 @@
 Все значимые изменения проекта документируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/), проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [6.99.8] - 2026-12-23
+
+### Для пользователей
+- 🤖 **Гибридный интеллектуальный разбор прайсов Instagram и Telegram с существующим ИИ проекта (IG-18..IG-22):**
+  - **IG-18 (`ai_router.py`):** зарегистрирована задача `social_price_parse` (`INTERNAL`, кэш 6 часов по `content_hash`, приоритет локальной модели `qwen3.5:9b`, защита от prompt-injection через `untrusted_block`).
+  - **IG-19 (`domain/instagram_price_parser.py`):** добавлен `parse_with_ai_router_async()` и жёсткий валидатор ответа ИИ `_validate_ai_price_payload()` — если правила сработали, ИИ не вызывается (0 мс GPU); при нестандартном тексте ИИ извлекает позиции с обязательной проверкой наличия цены в тексте, отсевом взносов/рассрочки (`_price_is_only_on_non_product_line`) и запретом выдуманных SIM.
+  - **IG-20 (`domain/social_pipeline.py`, `domain/social_content.py`, `web/server.py`, `web/templates/admin.html`):** гибридный ИИ-fallback подключён в `SocialOfferPipeline.process_observation_async()` и в предпросмотр `/admin` (чекбокс `🤖 ИИ-fallback`, отображение источника `правила` / `ИИ` и времени разбора); многострочные прайсы Telegram переведены на сохранение всех вариантов (`IG-17`).
+  - **IG-21:** добавлены регрессионные и интеграционные тесты (`test_ig17_telegram_*`, `test_ig18_*`, `test_ig19_*`, `test_ig20_*`).
+
 ## [6.99.7] - 2026-12-23
 
 ### Для пользователей

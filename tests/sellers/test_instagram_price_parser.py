@@ -1106,6 +1106,182 @@ class TestInstagramBusinessDiscoveryAndHonestFreshness(unittest.TestCase):
         self.assertEqual(db.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0], 33)
         db.close()
 
+    def test_ig17_telegram_multiline_price_list_preserves_all_variants(self):
+        """IG-17/IG-20: Многострочный прайс в Telegram сохраняет все варианты SIM и цветов как отдельные offers."""
+        import json
+        import sqlite3
+        from types import SimpleNamespace
+        from domain.social_connector import FetchedPost, SocialPlatform
+        from repositories import init_schema_v2
+        from repositories.social_source_repo import SocialSourceRepository
+        import social_ingest
+
+        caption = (
+            "iPhone 18 Pro\n"
+            "SIM+eSIM:\n"
+            "256GB — 770 000 тг\n"
+            "(Silver)\n"
+            "256GB — 770 000 тг\n"
+            "(Burgundy)\n"
+            "eSIM:\n"
+            "256GB — 730 000 тг\n"
+            "(Silver)\n"
+        )
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        init_schema_v2(db)
+        src = SocialSourceRepository(db).add_source(
+            platform=SocialPlatform.TELEGRAM,
+            handle="mobilnik_tg_test",
+            url="https://t.me/mobilnik_tg_test",
+            seller_id="seller_tg_test",
+            channel_id="chan_tg_test",
+        )
+        post = FetchedPost(
+            post_id="1001",
+            text=caption,
+            media_urls=[],
+            published_at="2026-12-23T10:00:00+00:00",
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="mobilnik_tg_test",
+            post_url="https://t.me/mobilnik_tg_test/1001",
+        )
+        res = social_ingest.ingest_source(
+            src,
+            connector=SimpleNamespace(fetch=lambda _h: [post]),
+            conn=db,
+            now_iso="2026-12-23T11:00:00+00:00",
+        )
+        self.assertEqual(res.offers, 3)
+        rows = db.execute("SELECT price, raw_payload_json FROM offers WHERE is_active = 1").fetchall()
+        self.assertEqual(len(rows), 3)
+        seen = {
+            ((json.loads(r["raw_payload_json"] or "{}").get("variant") or {}).get("sim_config"),
+             (json.loads(r["raw_payload_json"] or "{}").get("variant") or {}).get("color")): float(r["price"])
+            for r in rows
+        }
+        self.assertEqual(seen[("SIM+eSIM", "Silver")], 770000.0)
+        self.assertEqual(seen[("SIM+eSIM", "Burgundy")], 770000.0)
+        self.assertEqual(seen[("eSIM", "Silver")], 730000.0)
+        db.close()
+
+    def test_ig18_ai_router_registers_social_price_parse_and_skips_ai_on_rules_hit(self):
+        """IG-18: Задача social_price_parse зарегистрирована в ai_router; при успехе правил ИИ не вызывается."""
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+        import ai_router
+        from domain.instagram_price_parser import parse_with_ai_router_async
+
+        cfg = ai_router.task_config("social_price_parse")
+        self.assertEqual(cfg["audience"], ai_router.INTERNAL)
+        self.assertFalse(cfg["fallback"])
+        self.assertGreaterEqual(cfg["cache_ttl"], 3600)
+
+        structured = "iPhone 18 Pro\n256GB — 770 000 тг\n(Silver)"
+        with patch("ai_router.run", new_callable=AsyncMock) as mock_run:
+            res = asyncio.run(parse_with_ai_router_async(structured, default_city="Астана", allow_ai=True))
+            mock_run.assert_not_called()
+        self.assertEqual(res["source"], "deterministic")
+        self.assertFalse(res["ai_used"])
+        self.assertEqual(len(res["items"]), 1)
+        self.assertEqual(res["items"][0].price, 770000.0)
+
+    def test_ig19_ai_fallback_blocks_down_payments_hallucinations_and_accepts_grounded_text(self):
+        """IG-19: Валидатор ответа ИИ пропускает реальные цены из нестандартного текста, но отсекает
+        галлюцинации, первый взнос, ежемесячный платёж и выдуманный SIM."""
+        import json
+        from domain.instagram_price_parser import parse_with_ai_fallback
+
+        # Нестандартный разговорный текст (правила вернут []), содержащий реальную цену 730 тыс и ложные взносы
+        tricky_text = (
+            "Отдаём запечатанный айфон 18 про на двести пятьдесят шесть гигов, цвет Glacier, "
+            "отдадим за 730 тыс.\n"
+            "Первый взнос 100 000 тг\n"
+            "Рассрочка 32 000 тг в месяц\n"
+        )
+        self.assertEqual(InstagramPriceParser.parse(tricky_text), [])
+
+        def fake_ai(_prompt: str) -> str:
+            return json.dumps([
+                {"title": "iPhone 18 Pro 256GB Glacier", "price": 730000, "storage": "256GB", "color": "Glacier", "sim_config": "eSIM"},
+                {"title": "iPhone 18 Pro 256GB", "price": 555000},  # галлюцинация (нет в тексте)
+                {"title": "iPhone 18 Pro 256GB", "price": 100000},  # первый взнос
+                {"title": "iPhone 18 Pro 256GB", "price": 32000},   # ежемесячный платёж
+            ])
+
+        items = parse_with_ai_fallback(tricky_text, default_city="Астана", ai_ask=fake_ai)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].price, 730000.0)
+        self.assertEqual(items[0].color, "Glacier")
+        self.assertEqual(items[0].source_kind, "ai_fallback")
+        # В тексте нет упоминания SIM/eSIM — выдуманный ИИ sim_config должен быть сброшен в None
+        self.assertIsNone(items[0].sim_config)
+
+    def test_ig20_async_pipeline_uses_ai_fallback_and_handles_ai_unavailable(self):
+        """IG-20: SocialOfferPipeline.process_observation_async() вызывает ai_router при пустых правилах,
+        сохраняет валидный вариант в БД и безопасно деградирует при AIUnavailable."""
+        import asyncio
+        import sqlite3
+        from unittest.mock import AsyncMock, patch
+        import ai_router
+        from domain.social_content import ContentObservation
+        from domain.social_pipeline import SocialOfferPipeline
+        from repositories import init_schema_v2
+
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        init_schema_v2(db)
+        pipeline = SocialOfferPipeline(db)
+
+        obs = ContentObservation(
+            id="obs_ig20_ai",
+            seller_id="seller_ig20",
+            channel_id="chan_ig20",
+            post_id="IG20_POST",
+            text="Ребята, отдаём свежий айфон 18 про на двести пятьдесят шесть, цвет Glacier, цена 730 тыс, Астана",
+            raw_metadata={"platform": "instagram", "post_url": "https://www.instagram.com/p/IG20_POST/"},
+            observed_at="2026-12-23T11:00:00+00:00",
+            expires_at="2026-12-30T11:00:00+00:00",
+        )
+
+        # 1. ИИ доступен через ai_router -> валидирует и сохраняет 1 Offer в БД
+        async def fake_router_run(task, prompt, *, validate=None, **_kwargs):
+            self.assertEqual(task, "social_price_parse")
+            self.assertIn("<<<ПОСТ_МАГАЗИНА>>>", prompt)
+            raw = [{"title": "iPhone 18 Pro 256GB Glacier", "price": 730000, "storage": "256GB", "color": "Glacier"}]
+            return {
+                "result": validate(raw) if validate else raw,
+                "source": "local",
+                "provider": "local",
+                "model": "qwen3.5:9b",
+                "fallback_used": False,
+            }
+
+        with patch("ai_router.run", side_effect=fake_router_run), \
+             patch("domain.vision_extraction.VisionExtractionEngine.extract_from_observation_async", new_callable=AsyncMock, return_value=[]):
+            offers = asyncio.run(pipeline.process_observation_async(obs))
+
+        self.assertEqual(len(offers), 1)
+        self.assertEqual(offers[0].price, 730000.0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM offers WHERE is_active = 1").fetchone()[0], 1)
+
+        # 2. ИИ недоступен (AIUnavailable) -> безопасный возврат [] без падения
+        obs2 = ContentObservation(
+            id="obs_ig20_unavail",
+            seller_id="seller_ig20",
+            channel_id="chan_ig20",
+            post_id="IG20_POST_2",
+            text="Отдаём айфон 18 про макс за 850 тыс, Астана",
+            raw_metadata={"platform": "instagram", "post_url": "https://www.instagram.com/p/IG20_POST_2/"},
+            observed_at="2026-12-23T11:05:00+00:00",
+            expires_at="2026-12-30T11:05:00+00:00",
+        )
+        with patch("ai_router.run", side_effect=ai_router.AIUnavailable("off")), \
+             patch("domain.vision_extraction.VisionExtractionEngine.extract_from_observation_async", new_callable=AsyncMock, return_value=[]):
+            offers2 = asyncio.run(pipeline.process_observation_async(obs2))
+        self.assertEqual(offers2, [])
+        db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

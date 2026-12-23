@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from dataclasses import asdict, dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -931,9 +932,171 @@ def _price_grounded_in_text(price: float, text: str) -> bool:
     digits_only = re.sub(r"[ \u00a0.]", "", text or "")
     if str(p_int) in digits_only:
         return True
-    if p_int % 1000 == 0 and re.search(rf"(?<!\d){p_int // 1000}[ \u00a0]*[кk](?![a-zа-яё0-9])", text or "", re.I):
+    if p_int % 1000 == 0 and re.search(
+        rf"(?<!\d){p_int // 1000}[ \u00a0]*(?:[кk]|тыс\.?|мың)(?![a-zа-яё0-9])",
+        text or "",
+        re.I,
+    ):
         return True
     return False
+
+
+def _price_is_only_on_non_product_line(price: float, text: str) -> bool:
+    """IG-19: Проверяет, что цена в исходном тексте встречается ТОЛЬКО на запрещённых строках
+    (первый взнос, рассрочка, ежемесячный платёж, кредит, контакты), чтобы ИИ не протащил ложную цену."""
+    p_int = int(round(price))
+    p_str = str(p_int)
+    k_re = (
+        re.compile(rf"(?<!\d){p_int // 1000}[ \u00a0]*(?:[кk]|тыс\.?|мың)(?![a-zа-яё0-9])", re.I)
+        if p_int % 1000 == 0
+        else None
+    )
+    matched_any = False
+    for raw_ln in (text or "").splitlines():
+        ln = raw_ln.strip()
+        if not ln:
+            continue
+        digits_ln = re.sub(r"[ \u00a0.]", "", ln)
+        has_price = (p_str in digits_ln) or bool(k_re and k_re.search(ln))
+        if not has_price:
+            continue
+        matched_any = True
+        work_ln = _strip_phones(ln) if _contains_phone_number(ln) else ln
+        if work_ln and not work_ln.startswith("#") and not _NON_PRODUCT_LINE_RE.search(work_ln):
+            return False
+    return matched_any
+
+
+def _text_worth_ai_fallback(text: str) -> bool:
+    """True, если в тексте есть признаки коммерческого поста (цифры/валюта/бренд), но правила не сработали."""
+    if not text or len(text.strip()) < 10:
+        return False
+    has_non_blocked_line = False
+    for ln in text.splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        work = _strip_phones(s) if _contains_phone_number(s) else s
+        if work and not _NON_PRODUCT_LINE_RE.search(work):
+            has_non_blocked_line = True
+            break
+    if not has_non_blocked_line:
+        return False
+    return bool(
+        _CURRENCY_RE.search(text)
+        or _HEADER_BRAND_OR_TYPE_RE.search(text)
+        or re.search(r"\d{4,7}", re.sub(r"[ \u00a0.]", "", text))
+    )
+
+
+def _build_ai_price_prompt(text: str) -> str:
+    """Строит безопасный промпт для ai_router.run('social_price_parse', ...) с untrusted_block."""
+    try:
+        from ai_router import untrusted_block
+        data_block = untrusted_block((text or "")[:3500], label="ПОСТ_МАГАЗИНА")
+    except Exception:
+        data_block = f"<<<ПОСТ_МАГАЗИНА>>>\n{(text or '')[:3500]}\n<<</ПОСТ_МАГАЗИНА>>>"
+    return (
+        "Извлеки список товаров и их ПОЛНЫХ цен в тенге (KZT) из текста поста магазина (RU/KZ/EN).\n"
+        "СТРОГИЕ ПРАВИЛА:\n"
+        "1. НЕ выдумывай цены, модели, память, SIM или цвета, которых нет в тексте.\n"
+        "2. ПОЛНОСТЬЮ ИГНОРИРУЙ первый/первоначальный взнос, предоплату, ежемесячный платёж, рассрочку и кредит.\n"
+        "3. Различай конфигурации SIM (SIM+eSIM, eSIM, 2 SIM, SIM) и цветовые группы как отдельные позиции.\n"
+        "4. Верни СТРОГО JSON-массив объектов без пояснений:\n"
+        '[{"title": "iPhone 18 Pro 256GB", "price": 770000, "model_header": "iPhone 18 Pro", '
+        '"storage": "256GB", "ram": null, "color": "Silver", "sim_config": "eSIM", '
+        '"region_or_kit": null, "condition": "NEW"}]\n'
+        "Если товаров с полной ценой нет — верни [].\n\n"
+        f"{data_block}"
+    )
+
+
+def _validate_ai_price_payload(
+    raw_or_parsed: Any,
+    text: str,
+    *,
+    default_city: str = "Все",
+    default_condition: str = Condition.NEW,
+) -> List[InstagramPriceItem]:
+    """Жёсткий анти-галлюцинационный валидатор ответа ИИ (IG-19):
+    - цена должна присутствовать в исходном тексте;
+    - цена не должна находиться только на строке первого взноса/рассрочки/ежемесячного платежа;
+    - характеристики нормализуются по тем же правилам, что и в детерминированном парсере."""
+    parsed = raw_or_parsed
+    if isinstance(raw_or_parsed, str):
+        m = re.search(r"\[.*\]", raw_or_parsed, re.S)
+        if not m:
+            return []
+        try:
+            parsed = json.loads(m.group(0))
+        except ValueError:
+            return []
+    elif isinstance(raw_or_parsed, dict) and isinstance(raw_or_parsed.get("items"), list):
+        parsed = raw_or_parsed["items"]
+    if not isinstance(parsed, list):
+        return []
+
+    post_city = _detect_city(text, default=default_city)
+    verified: List[InstagramPriceItem] = []
+    seen = set()
+    for row in parsed:
+        if not isinstance(row, dict):
+            continue
+        title = " ".join(str(row.get("title") or "").split()).strip()
+        try:
+            price = float(row.get("price") or 0)
+        except (TypeError, ValueError):
+            continue
+        if len(title) < 4:
+            continue
+        if _NON_PRODUCT_LINE_RE.search(title):
+            continue
+        if not _price_grounded_in_text(price, text):
+            continue
+        if _price_is_only_on_non_product_line(price, text):
+            continue
+
+        raw_storage = str(row.get("storage") or "").strip()
+        raw_ram = str(row.get("ram") or "").strip()
+        storage, ram = _extract_storage_and_ram(f"{raw_ram}/{raw_storage}" if raw_ram and raw_storage else (raw_storage or title))
+        if not ram and raw_ram:
+            _, ram = _extract_storage_and_ram(f"{raw_ram}/256GB")
+
+        raw_sim = str(row.get("sim_config") or "").strip()
+        sim_cfg = _extract_sim_config(raw_sim) if raw_sim else _extract_sim_config(title)
+        # Не допускаем выдуманный SIM, если в тексте вообще нет упоминания SIM/eSIM
+        if sim_cfg and not _extract_sim_config(text):
+            sim_cfg = None
+
+        raw_color = str(row.get("color") or "").strip()
+        color = _parse_color_group_tokens(raw_color, strict_known=False) if raw_color else _extract_colors(title)
+        raw_region = str(row.get("region_or_kit") or "").strip()
+        region_kit = _extract_region_or_kit(raw_region) if raw_region else _extract_region_or_kit(title)
+        model_header = " ".join(str(row.get("model_header") or "").split()).strip()
+        cond = Condition.normalize(row.get("condition"), default=_detect_condition(title, default=default_condition))
+
+        item = InstagramPriceItem(
+            title=title,
+            price=price,
+            model_header=model_header,
+            storage=storage,
+            ram=ram,
+            color=color,
+            sim_config=sim_cfg,
+            region_or_kit=region_kit,
+            condition=cond,
+            city=post_city,
+            availability=Availability.IN_STOCK,
+            confidence=0.78,
+            raw_line=title,
+            source_kind="ai_fallback",
+        )
+        key = (item.variant_key(), round(item.price, 2))
+        if key in seen:
+            continue
+        seen.add(key)
+        verified.append(item)
+    return verified
 
 
 def parse_with_ai_fallback(
@@ -943,58 +1106,115 @@ def parse_with_ai_fallback(
     default_condition: str = Condition.NEW,
     ai_ask: Optional[Callable[[str], Optional[str]]] = None,
 ) -> List[InstagramPriceItem]:
-    """Сначала запускает детерминированный парсер; если он не нашёл позиций и передан `ai_ask`,
-    использует локальный ИИ с жёсткой верификацией каждой цены по исходному тексту."""
+    """Синхронный гибридный разбор: сначала правила, при пустом результате — переданный `ai_ask`
+    с жёсткой верификацией каждой цены и отсевом взносов/рассрочки."""
     items = InstagramPriceParser.parse(
         text, default_city=default_city, default_condition=default_condition
     )
-    if items or ai_ask is None or not (text or "").strip():
+    if items or ai_ask is None or not _text_worth_ai_fallback(text):
         return items
 
-    prompt = (
-        "Извлеки список товаров и цен в тенге (KZT) из текста поста Instagram-магазина. "
-        "НЕ выдумывай цены и характеристики, которых нет в тексте. "
-        "Верни строго JSON-массив объектов: "
-        '[{"title": "...", "price": 645000, "storage": "256GB", "color": "...", "sim_config": "eSIM", "condition": "NEW"}]. '
-        "Если товаров с ценами нет — верни [].\n\n"
-        f"Текст:\n{text[:3000]}"
-    )
-    raw = ai_ask(prompt)
+    raw = ai_ask(_build_ai_price_prompt(text))
     if not raw:
         return []
-    m = re.search(r"\[.*\]", raw, re.S)
-    if not m:
-        return []
-    try:
-        parsed = json.loads(m.group(0))
-    except ValueError:
-        return []
-    if not isinstance(parsed, list):
-        return []
+    return _validate_ai_price_payload(
+        raw, text, default_city=default_city, default_condition=default_condition
+    )
 
-    verified: List[InstagramPriceItem] = []
-    for row in parsed:
-        if not isinstance(row, dict):
-            continue
-        title = str(row.get("title") or "").strip()
-        try:
-            price = float(row.get("price") or 0)
-        except (TypeError, ValueError):
-            continue
-        if len(title) < 4 or not _price_grounded_in_text(price, text):
-            continue
-        verified.append(
-            InstagramPriceItem(
-                title=title,
-                price=price,
-                storage=(str(row.get("storage") or "").strip() or None),
-                color=(str(row.get("color") or "").strip() or None),
-                sim_config=(str(row.get("sim_config") or "").strip() or None),
-                condition=Condition.normalize(row.get("condition"), default=default_condition),
-                city=_detect_city(text, default=default_city),
-                confidence=0.75,
-                raw_line=title,
-                source_kind="ai_fallback",
-            )
+
+async def parse_with_ai_router_async(
+    text: str,
+    *,
+    default_city: str = "Все",
+    default_condition: str = Condition.NEW,
+    allow_ai: bool = True,
+    config: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """IG-18/IG-19: Асинхронный гибридный разбор через единый ai_router (задача `social_price_parse`).
+
+    1. Сначала запускает детерминированный `InstagramPriceParser.parse()`. Если найдены позиции —
+       ИИ не вызывается (`source="deterministic"`, 0 вызовов GPU).
+    2. Если правила вернули `[]`, но текст похож на коммерческий пост и `allow_ai=True`,
+       обращается к локальному ИИ через `ai_router.run("social_price_parse", ...)` с кэшем по `content_hash`
+       и жёстким анти-галлюцинационным валидатором `_validate_ai_price_payload()`.
+    3. При недоступности ИИ (`AIUnavailable`) или ошибке безопасно возвращает пустой список.
+    """
+    t0 = time.monotonic()
+    items = InstagramPriceParser.parse(
+        text, default_city=default_city, default_condition=default_condition
+    )
+    if items:
+        return {
+            "items": items,
+            "source": "deterministic",
+            "ai_used": False,
+            "provider": None,
+            "model": None,
+            "latency_ms": round((time.monotonic() - t0) * 1000, 1),
+        }
+
+    if not allow_ai or not _text_worth_ai_fallback(text):
+        return {
+            "items": [],
+            "source": "deterministic",
+            "ai_used": False,
+            "provider": None,
+            "model": None,
+            "latency_ms": round((time.monotonic() - t0) * 1000, 1),
+        }
+
+    import ai_router
+    cache_key = f"{compute_post_content_hash(text)}|{default_city}|{default_condition}"
+    prompt = _build_ai_price_prompt(text)
+
+    def _validate(raw_resp: Any) -> Any:
+        validated = _validate_ai_price_payload(
+            raw_resp, text, default_city=default_city, default_condition=default_condition
         )
-    return verified
+        return [it.to_dict() for it in validated]
+
+    try:
+        res = await ai_router.run(
+            "social_price_parse",
+            prompt,
+            validate=_validate,
+            cache_key=cache_key,
+            config=config,
+        )
+    except ai_router.AIUnavailable:
+        return {
+            "items": [],
+            "source": "ai_unavailable",
+            "ai_used": False,
+            "provider": None,
+            "model": None,
+            "latency_ms": round((time.monotonic() - t0) * 1000, 1),
+        }
+    except Exception:
+        return {
+            "items": [],
+            "source": "ai_error",
+            "ai_used": False,
+            "provider": None,
+            "model": None,
+            "latency_ms": round((time.monotonic() - t0) * 1000, 1),
+        }
+
+    raw_rows = res.get("result") or []
+    verified_items: List[InstagramPriceItem] = []
+    for row in raw_rows:
+        if isinstance(row, InstagramPriceItem):
+            verified_items.append(row)
+        elif isinstance(row, dict):
+            try:
+                verified_items.append(InstagramPriceItem(**row))
+            except TypeError:
+                continue
+    return {
+        "items": verified_items,
+        "source": res.get("source") or "ai",
+        "ai_used": True,
+        "provider": res.get("provider"),
+        "model": res.get("model"),
+        "latency_ms": round((time.monotonic() - t0) * 1000, 1),
+    }

@@ -34,6 +34,7 @@ TASKS: Dict[str, Dict[str, Any]] = {
     "daily_digest":      {"audience": INTERNAL, "timeout": 30, "fallback": True, "cache_ttl": 0},
     "catalog_matching":  {"audience": INTERNAL, "timeout": 20, "fallback": True, "cache_ttl": 86400},
     "vision_extraction": {"audience": INTERNAL, "timeout": 45, "fallback": True, "cache_ttl": 0},
+    "social_price_parse": {"audience": INTERNAL, "timeout": 35, "fallback": False, "cache_ttl": 6 * 3600},
 }
 
 PROVIDERS = ("gemini", "openai")

@@ -455,9 +455,46 @@ class SocialOfferPipeline:
         config: Optional[Dict[str, Any]] = None,
         media_report: Optional[MediaReport] = None,
     ) -> List[Offer]:
-        """Асинхронная обработка наблюдения с полноценным мультимодальным Vision по изображениям."""
-        # 1. Текстовые кандидаты
+        """Асинхронная обработка наблюдения с гибридным ИИ-fallback по тексту и Vision по изображениям (IG-20)."""
+        # 1. Детерминированные текстовые кандидаты (< 1 мс)
         candidates = list(SocialContentExtractor.extract_candidates(observation))
+
+        # 1б. IG-20: если правила не нашли позиций в тексте Instagram/Telegram,
+        # подключаем локальный ИИ через единый ai_router (social_price_parse) с жёсткой валидацией цен.
+        meta = observation.raw_metadata or {}
+        platform = str(meta.get("platform") or "").lower()
+        if not candidates and platform in ("instagram", "telegram") and (observation.text or "").strip():
+            from domain.instagram_price_parser import parse_with_ai_router_async
+            default_city = SocialContentExtractor._detect_city(observation.text)
+            default_cond = SocialContentExtractor._detect_condition(observation.text)
+            ai_res = await parse_with_ai_router_async(
+                observation.text,
+                default_city=default_city,
+                default_condition=default_cond,
+                allow_ai=True,
+                config=config,
+            )
+            for it in ai_res.get("items") or []:
+                candidates.append(
+                    ExtractedOfferCandidate(
+                        raw_title=it.title,
+                        price=it.price,
+                        old_price=it.old_price,
+                        condition=it.condition,
+                        city=it.city,
+                        availability=it.availability,
+                        confidence=it.confidence,
+                        expires_at=observation.expires_at,
+                        raw_snippet=it.raw_line,
+                        variant_key=it.variant_key(),
+                        model_header=it.model_header or None,
+                        storage=it.storage,
+                        ram=it.ram,
+                        sim_config=it.sim_config,
+                        color=it.color,
+                        region_or_kit=it.region_or_kit,
+                    )
+                )
 
         # 2. Мультимодальные Vision кандидаты (из картинки / постера / сторис)
         vision_candidates = await VisionExtractionEngine.extract_from_observation_async(

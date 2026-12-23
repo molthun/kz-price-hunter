@@ -412,7 +412,7 @@
       </div>
       <details id="instagramManagerBox" style="margin:10px 0 14px; padding:10px 12px; border:1px solid var(--border, #e2e8f0); border-radius:10px;" ontoggle="if(this.open) loadInstagramSourcesAdmin()">
         <summary style="cursor:pointer; font-weight:700; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-          <span>📸 Instagram-источники и предпросмотр прайсов (v6.99.7)</span>
+          <span>📸 Instagram-источники и предпросмотр прайсов (v6.99.8)</span>
           <span id="igTokenBadge" style="margin-left:auto; font-size:0.8em; font-weight:600; color:var(--muted, #64748b);"></span>
         </summary>
         <div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.35); font-size:0.82em; line-height:1.45;">
@@ -427,9 +427,12 @@
           <div>
             <div style="font-size:0.85em; font-weight:600; margin-bottom:4px;">Предпросмотр разбора многострочного прайса (без записи в БД):</div>
             <textarea id="igPreviewText" rows="4" placeholder="Вставьте описание публикации Instagram (например, из @mobilnik_astana)…" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit; font-family:inherit; box-sizing:border-box;"></textarea>
-            <div style="display:flex; gap:8px; margin-top:6px; align-items:center;">
+            <div style="display:flex; gap:8px; margin-top:6px; align-items:center; flex-wrap:wrap;">
               <input id="igPreviewCity" type="text" value="Астана" placeholder="Город" style="width:140px; padding:6px 10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit;">
               <button type="button" class="btn-primary" onclick="previewInstagramPriceAdmin()">Разобрать прайс</button>
+              <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.84em; cursor:pointer; user-select:none;">
+                <input id="igPreviewUseAi" type="checkbox"> 🤖 ИИ-fallback
+              </label>
               <span id="igPreviewMeta" style="font-size:0.85em; color:var(--muted, #94a3b8);"></span>
             </div>
             <div id="igPreviewTable" style="margin-top:8px; max-height:240px; overflow:auto; font-size:0.84em;"></div>
@@ -3803,23 +3806,25 @@
   window.previewInstagramPriceAdmin = async function() {
     const txt = document.getElementById('igPreviewText');
     const city = document.getElementById('igPreviewCity');
+    const useAi = document.getElementById('igPreviewUseAi');
     const meta = document.getElementById('igPreviewMeta');
     const tbl = document.getElementById('igPreviewTable');
     if (!txt || !tbl) return;
-    meta.textContent = 'Разбираем…';
+    meta.textContent = (useAi && useAi.checked) ? 'Разбираем (правила + ИИ-fallback)…' : 'Разбираем…';
     try {
       const res = await fetch('/api/v2/admin/instagram/preview', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ text: txt.value, city: (city && city.value) || 'Все' }),
+        body: JSON.stringify({ text: txt.value, city: (city && city.value) || 'Все', use_ai: Boolean(useAi && useAi.checked) }),
       });
       const d = await res.json();
       if (!d.ok) { meta.textContent = d.error || 'Ошибка'; tbl.innerHTML = ''; return; }
-      meta.textContent = `Распознано позиций: ${d.count}`;
+      const srcLabel = d.ai_used ? `ИИ (${d.model || d.provider || 'local'})` : 'правила';
+      meta.textContent = `Распознано позиций: ${d.count} · ${srcLabel}${d.latency_ms ? ' · ' + d.latency_ms + ' мс' : ''}`;
       tbl.innerHTML = (d.items || []).map(it =>
         `<div style="padding:4px 0; border-bottom:1px solid var(--border, #334155);">
           <strong>${_igEsc(it.title)}</strong> — ${Number(it.price).toLocaleString('ru-RU')} ₸
           ${it.old_price ? `<s style="opacity:.6;">${Number(it.old_price).toLocaleString('ru-RU')} ₸</s>` : ''}
-          <span style="opacity:.75;">[${_igEsc(it.condition)}${it.sim_config ? ' · ' + _igEsc(it.sim_config) : ''}${it.color ? ' · ' + _igEsc(it.color) : ''}]</span>
+          <span style="opacity:.75;">[${_igEsc(it.condition)}${it.sim_config ? ' · ' + _igEsc(it.sim_config) : ''}${it.color ? ' · ' + _igEsc(it.color) : ''}${it.source_kind === 'ai_fallback' ? ' · 🤖 ИИ' : ''}]</span>
         </div>`
       ).join('') || '<div>Позиции с ценами не найдены.</div>';
     } catch (e) { meta.textContent = 'Ошибка сети'; }
