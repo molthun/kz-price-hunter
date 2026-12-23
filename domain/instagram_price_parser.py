@@ -944,7 +944,10 @@ class InstagramPriceParser:
 
 
 _FULL_GROUPED_NUM_RE = re.compile(r"(?<!\d)(\d{1,3}(?:[ \u00a0.]\d{3})+|\d{4,8})(?!\d)")
-_THOUSANDS_WORD_NUM_RE = re.compile(r"(?<!\d)(\d{1,4}(?:[.,]\d)?)[ \u00a0]*(?:[кk]|тыс\.?|мың)(?![a-zа-яё0-9])", re.I)
+_THOUSANDS_WORD_NUM_RE = re.compile(
+    r"(?<!\d)(\d{1,4}(?:[.,]\d)?)[ \u00a0]*(?:[кk]|тысяч[аи]?|тыс\.?|мың)(?![a-zа-яёәғқңөұүһі0-9])",
+    re.I,
+)
 
 
 def _extract_exact_numbers_from_text(text: str) -> set:
@@ -1176,6 +1179,45 @@ def _build_ai_price_prompt(text: str) -> str:
     )
 
 
+def _build_verified_ai_title(
+    raw_title: str,
+    model_header: str,
+    *,
+    ram: Optional[str],
+    storage: Optional[str],
+    sim_cfg: Optional[str],
+    color: Optional[str],
+    region_kit: Optional[str],
+    cand_color: Optional[str] = None,
+) -> str:
+    """IG-23: Формирует итоговое название товара СТРОГО из проверенных и подтверждённых текстом полей,
+    исключая неподтверждённые SIM, цвета, регионы и память из сырого ответа ИИ."""
+    base = model_header.strip() if (model_header and len(model_header.strip()) >= 3) else raw_title
+    # Очищаем базу от любых SIM, регионов, памяти и цветов, чтобы оставить только проверенные поля
+    base = _strip_condition_and_sim_from_header(base)
+    base = _REGION_KIT_RE.sub(" ", base)
+    base = _RAM_ROM_RE.sub(" ", base)
+    base = _STORAGE_EXPLICIT_RE.sub(" ", base)
+    if cand_color:
+        for tok in re.split(r"[,/|;•]+", cand_color):
+            t = tok.strip()
+            if t:
+                base = re.sub(r"(?i)\b" + re.escape(t) + r"\b", " ", base)
+    base = _COLOR_WORDS_RE.sub(" ", base)
+    base = re.sub(r"\(\s*\)", " ", base)
+    base = " ".join(base.split()).strip(" :-–—•·,()")
+    if len(base) < 3:
+        base = " ".join(_strip_condition_and_sim_from_header(raw_title).split()).strip(" :-–—•·,()")
+    return _compose_title(
+        base,
+        ram=ram,
+        storage=storage,
+        sim_cfg=sim_cfg,
+        color=color,
+        region_kit=region_kit,
+    )
+
+
 def _validate_ai_price_payload_detailed(
     raw_or_parsed: Any,
     text: str,
@@ -1305,10 +1347,25 @@ def _validate_ai_price_payload_detailed(
             region_kit = None
 
         model_header = " ".join(str(row.get("model_header") or "").split()).strip()
+        if model_header:
+            model_header = _strip_condition_and_sim_from_header(model_header)
         cond = Condition.normalize(row.get("condition"), default=_detect_condition(title, default=default_condition))
+        verified_title = _build_verified_ai_title(
+            title,
+            model_header,
+            ram=ram,
+            storage=storage,
+            sim_cfg=sim_cfg,
+            color=grounded_color,
+            region_kit=region_kit,
+            cand_color=cand_color,
+        )
+        if len(verified_title) < 4:
+            rejected.append({"raw": row, "reason": "invalid_title", "needs_moderation": True})
+            continue
 
         item = InstagramPriceItem(
-            title=title,
+            title=verified_title,
             price=price,
             model_header=model_header,
             storage=storage,
@@ -1320,7 +1377,7 @@ def _validate_ai_price_payload_detailed(
             city=post_city,
             availability=Availability.IN_STOCK,
             confidence=0.78,
-            raw_line=title,
+            raw_line=verified_title,
             source_kind="ai_fallback",
         )
         key = (item.variant_key(), round(item.price, 2))
@@ -1463,7 +1520,7 @@ async def parse_with_ai_router_async(
         }
 
     import ai_router
-    cache_key = f"v3|{compute_post_content_hash(text)}|{default_city}|{default_condition}"
+    cache_key = f"v4|{compute_post_content_hash(text)}|{default_city}|{default_condition}"
     prompt = _build_ai_price_prompt(text)
 
     def _validate(raw_resp: Any) -> Any:

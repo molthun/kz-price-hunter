@@ -410,36 +410,84 @@
         <div style="font-weight:700; margin-bottom:6px;">Заявки владельцев магазинов (Управление / Opt-out)</div>
         <div id="partnerClaimsList"></div>
       </div>
-      <details id="instagramManagerBox" style="margin:10px 0 14px; padding:10px 12px; border:1px solid var(--border, #e2e8f0); border-radius:10px;" ontoggle="if(this.open) loadInstagramSourcesAdmin()">
-        <summary style="cursor:pointer; font-weight:700; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-          <span>📸 Instagram-источники и предпросмотр прайсов (v6.99.9)</span>
-          <span id="igTokenBadge" style="margin-left:auto; font-size:0.8em; font-weight:600; color:var(--muted, #64748b);"></span>
+      <details id="instagramManagerBox" class="ig-box" ontoggle="if(this.open) loadInstagramSourcesAdmin()">
+        <style>
+          .ig-box { margin:12px 0 16px; padding:12px 14px; border:1px solid var(--border, #334155); border-radius:12px; background:rgba(15,23,42,0.45); box-sizing:border-box; }
+          .ig-box *, .ig-box *::before, .ig-box *::after { box-sizing:border-box; }
+          .ig-summary { cursor:pointer; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; list-style:none; }
+          .ig-summary::-webkit-details-marker { display:none; }
+          .ig-summary-title { display:inline-flex; align-items:center; gap:8px; font-size:0.98rem; }
+          .ig-status-pill { font-size:0.78rem; font-weight:600; padding:3px 9px; border-radius:999px; background:rgba(148,163,184,0.14); color:var(--muted, #cbd5e1); border:1px solid rgba(148,163,184,0.28); max-width:100%; }
+          .ig-status-pill.is-ok { background:rgba(16,185,129,0.14); color:#6ee7b7; border-color:rgba(16,185,129,0.35); }
+          .ig-status-pill.is-manual { background:rgba(245,158,11,0.12); color:#fcd34d; border-color:rgba(245,158,11,0.32); }
+          .ig-notice { margin-top:10px; padding:9px 12px; border-radius:9px; background:rgba(245,158,11,0.09); border:1px solid rgba(245,158,11,0.28); font-size:0.82rem; line-height:1.45; color:var(--text, #e2e8f0); }
+          .ig-body { margin-top:12px; display:grid; gap:14px; }
+          .ig-section { display:grid; gap:8px; padding:10px 12px; border-radius:10px; background:rgba(2,6,23,0.32); border:1px solid rgba(148,163,184,0.14); }
+          .ig-section-title { font-size:0.84rem; font-weight:700; color:var(--text, #f1f5f9); }
+          .ig-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+          .ig-input { padding:7px 10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit; font-size:0.88rem; min-width:0; }
+          .ig-input-handle { flex:1 1 220px; }
+          .ig-input-city { width:132px; flex:0 0 auto; }
+          .ig-textarea { width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit; font-family:inherit; font-size:0.86rem; line-height:1.45; resize:vertical; min-height:92px; }
+          .ig-ai-toggle { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.24); background:rgba(15,23,42,0.6); font-size:0.84rem; font-weight:500; cursor:pointer; user-select:none; white-space:nowrap; }
+          .ig-ai-toggle input[type="checkbox"] { width:15px; height:15px; margin:0; padding:0; accent-color:#3b82f6; cursor:pointer; flex:0 0 auto; }
+          .ig-meta { font-size:0.82rem; color:var(--muted, #94a3b8); line-height:1.4; }
+          .ig-result-list { display:grid; gap:6px; max-height:300px; overflow:auto; padding-right:2px; }
+          .ig-result-row { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding:8px 10px; border-radius:8px; background:rgba(15,23,42,0.65); border:1px solid rgba(148,163,184,0.16); }
+          .ig-result-main { min-width:0; flex:1 1 auto; display:grid; gap:4px; }
+          .ig-result-title { font-weight:600; font-size:0.87rem; line-height:1.3; overflow-wrap:anywhere; }
+          .ig-chips { display:flex; flex-wrap:wrap; gap:4px; }
+          .ig-chip { font-size:0.74rem; padding:1px 7px; border-radius:999px; background:rgba(148,163,184,0.14); color:#cbd5e1; border:1px solid rgba(148,163,184,0.2); }
+          .ig-chip.is-sim { background:rgba(59,130,246,0.14); color:#93c5fd; border-color:rgba(59,130,246,0.32); }
+          .ig-chip.is-ai { background:rgba(168,85,247,0.16); color:#d8b4fe; border-color:rgba(168,85,247,0.34); }
+          .ig-price { font-weight:700; font-size:0.9rem; white-space:nowrap; text-align:right; color:#f8fafc; flex:0 0 auto; }
+          .ig-old-price { display:block; font-size:0.76rem; font-weight:400; opacity:0.6; text-decoration:line-through; }
+          .ig-rejected-box { margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.36); font-size:0.82rem; display:grid; gap:4px; }
+          .ig-source-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:8px; background:rgba(15,23,42,0.55); border:1px solid rgba(148,163,184,0.14); flex-wrap:wrap; }
+          .ig-source-actions { display:flex; gap:6px; flex-wrap:wrap; }
+          @media (max-width: 560px) {
+            .ig-box { padding:10px; }
+            .ig-section { padding:9px; }
+            .ig-input-city { flex:1 1 110px; width:auto; }
+            .ig-result-row { flex-direction:column; gap:6px; }
+            .ig-price { text-align:left; }
+            .ig-source-actions { width:100%; }
+            .ig-source-actions button { flex:1 1 auto; }
+          }
+        </style>
+        <summary class="ig-summary">
+          <span class="ig-summary-title">📸 Instagram и разбор прайсов <span style="opacity:.65; font-weight:500;">(v6.99.10)</span></span>
+          <span id="igTokenBadge" class="ig-status-pill is-manual">Ручной режим · автосбор выключен</span>
         </summary>
-        <div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.35); font-size:0.82em; line-height:1.45;">
-          <strong>Статус автосбора (IG-10):</strong> автоматическое чтение сторонних профилей Instagram без официального токена Meta Graph API (<code>INSTAGRAM_ACCESS_TOKEN</code> + <code>INSTAGRAM_OWN_BUSINESS_ID</code>) <strong>не выполняется</strong> (Фаза 2, после Meta App Review). В Фазе 1 доступен предпросмотр и разбор многострочных прайсов, импорт в <code>/partner</code> и через <code>/прайс</code> в Telegram-боте.
+        <div class="ig-notice">
+          <strong>Режим работы:</strong> автоматический сбор сторонних профилей Instagram требует официального токена Meta Graph API (<code>INSTAGRAM_ACCESS_TOKEN</code> + <code>INSTAGRAM_OWN_BUSINESS_ID</code>, Фаза 2). Сейчас доступен ручной и гибридный разбор прайсов с проверкой цен, кабинет <code>/partner</code> и импорт через <code>/прайс</code> в Telegram-боте.
         </div>
-        <div style="margin-top:10px; display:grid; gap:10px;">
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <input id="igCheckHandleInput" type="text" placeholder="@mobilnik_astana или URL профиля" style="flex:1; min-width:220px; padding:7px 10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit;">
-            <button type="button" class="btn-secondary" onclick="checkInstagramAccessAdmin()">Проверить подключение</button>
-          </div>
-          <div id="igCheckResult" style="font-size:0.85em; color:var(--muted, #94a3b8);"></div>
-          <div>
-            <div style="font-size:0.85em; font-weight:600; margin-bottom:4px;">Предпросмотр разбора многострочного прайса (без записи в БД):</div>
-            <textarea id="igPreviewText" rows="4" placeholder="Вставьте описание публикации Instagram (например, из @mobilnik_astana)…" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit; font-family:inherit; box-sizing:border-box;"></textarea>
-            <div style="display:flex; gap:8px; margin-top:6px; align-items:center; flex-wrap:wrap;">
-              <input id="igPreviewCity" type="text" value="Астана" placeholder="Город" style="width:140px; padding:6px 10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit;">
-              <button type="button" class="btn-primary" onclick="previewInstagramPriceAdmin()">Разобрать прайс</button>
-              <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.84em; cursor:pointer; user-select:none;">
-                <input id="igPreviewUseAi" type="checkbox"> 🤖 ИИ-fallback
-              </label>
-              <span id="igPreviewMeta" style="font-size:0.85em; color:var(--muted, #94a3b8);"></span>
+        <div class="ig-body">
+          <div class="ig-section">
+            <div class="ig-section-title">1. Проверка подключения аккаунта</div>
+            <div class="ig-row">
+              <input id="igCheckHandleInput" class="ig-input ig-input-handle" type="text" placeholder="@mobilnik_astana или ссылка на профиль">
+              <button type="button" class="btn-secondary" onclick="checkInstagramAccessAdmin()">Проверить подключение</button>
             </div>
-            <div id="igPreviewTable" style="margin-top:8px; max-height:240px; overflow:auto; font-size:0.84em;"></div>
+            <div id="igCheckResult" class="ig-meta"></div>
           </div>
-          <div>
-            <div style="font-size:0.85em; font-weight:600; margin-bottom:4px;">Подключённые Instagram-источники (автосбор раз в 6 ч):</div>
-            <div id="igSourcesList" style="font-size:0.85em; color:var(--muted, #94a3b8);">Откройте панель для загрузки…</div>
+          <div class="ig-section">
+            <div class="ig-section-title">2. Предпросмотр разбора прайса (без записи в БД)</div>
+            <textarea id="igPreviewText" class="ig-textarea" rows="4" placeholder="Вставьте текст публикации или прайс-лист (например, из @mobilnik_astana)…"></textarea>
+            <div class="ig-row">
+              <input id="igPreviewCity" class="ig-input ig-input-city" type="text" value="Астана" placeholder="Город">
+              <button type="button" class="btn-primary" onclick="previewInstagramPriceAdmin()">Разобрать прайс</button>
+              <label class="ig-ai-toggle" title="При неполном разборе подключить локальную модель qwen3.5:9b с проверкой цен по тексту">
+                <input id="igPreviewUseAi" type="checkbox">
+                <span>Использовать ИИ</span>
+              </label>
+            </div>
+            <div id="igPreviewMeta" class="ig-meta"></div>
+            <div id="igPreviewTable"></div>
+          </div>
+          <div class="ig-section">
+            <div class="ig-section-title">3. Подключённые Instagram-источники</div>
+            <div id="igSourcesList" class="ig-meta">Откройте панель для загрузки…</div>
           </div>
         </div>
       </details>
@@ -3756,6 +3804,24 @@
   function _igEsc(v) {
     return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   }
+  const _IG_REJECT_REASONS = {
+    price_not_grounded: 'Цена не подтверждена в тексте',
+    down_payment_or_installment: 'Первый взнос или рассрочка',
+    price_context_not_found: 'Не найден контекст цены',
+    price_model_mismatch: 'Перенос цены с другой модели',
+    price_brand_mismatch: 'Несовпадение бренда с ценой',
+    hallucinated_storage: 'Неподтверждённый объём памяти',
+    hallucinated_color: 'Неподтверждённый цвет',
+    price_sim_mismatch: 'Несовпадение типа SIM',
+    invalid_title: 'Некорректное название',
+    invalid_price: 'Некорректная цена',
+  };
+  const _IG_COND_LABELS = {
+    NEW: 'Новый',
+    USED: 'Б/У',
+    OPEN_BOX: 'Витринный',
+    REFURBISHED: 'Восстановленный',
+  };
   window.loadInstagramSourcesAdmin = async function() {
     const listEl = document.getElementById('igSourcesList');
     const badgeEl = document.getElementById('igTokenBadge');
@@ -3765,21 +3831,21 @@
       const data = await res.json();
       if (!data.ok) { listEl.textContent = data.error || 'Ошибка загрузки'; return; }
       if (badgeEl) {
-        badgeEl.textContent = (data.token_configured && data.own_business_id_configured)
-          ? 'Graph API настроен'
-          : 'Автосбор выключен (нет токена Graph API · Фаза 1: ручной/гибридный режим)';
+        const ready = Boolean(data.token_configured && data.own_business_id_configured);
+        badgeEl.className = 'ig-status-pill ' + (ready ? 'is-ok' : 'is-manual');
+        badgeEl.textContent = ready ? 'Graph API подключён' : 'Ручной режим · автосбор выключен';
       }
       const items = data.sources || [];
       if (!items.length) { listEl.textContent = 'Instagram-источников пока нет.'; return; }
       listEl.innerHTML = items.map(s => `
-        <div style="display:flex; gap:8px; align-items:center; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border, #334155); flex-wrap:wrap;">
-          <div>
+        <div class="ig-source-row">
+          <div style="min-width:0; flex:1 1 200px;">
             <strong>@${_igEsc(s.handle)}</strong>
-            <span style="opacity:.75;">· статус: ${_igEsc(s.last_status || 'PENDING')}</span>
-            ${s.last_fetch_at ? `<span style="opacity:.75;">· последний сбор: ${_igEsc(String(s.last_fetch_at).slice(0, 16))}</span>` : ''}
-            ${s.last_error ? `<div style="color:#f87171; font-size:0.9em;">${_igEsc(s.last_error)}</div>` : ''}
+            <span style="opacity:.75;">· ${s.enabled ? 'включён' : 'выключен'} · статус: ${_igEsc(s.last_status || 'ожидает')}</span>
+            ${s.last_fetch_at ? `<span style="opacity:.75;">· сбор: ${_igEsc(String(s.last_fetch_at).slice(0, 16))}</span>` : ''}
+            ${s.last_error ? `<div style="color:#f87171; font-size:0.86em; margin-top:2px;">${_igEsc(s.last_error)}</div>` : ''}
           </div>
-          <div style="display:flex; gap:6px;">
+          <div class="ig-source-actions">
             <button type="button" class="btn-secondary" onclick="runInstagramSourceFetch('${_igEsc(s.id)}')">Собрать</button>
             <button type="button" class="btn-secondary" onclick="toggleInstagramSource('${_igEsc(s.id)}', ${s.enabled ? 'false' : 'true'})">${s.enabled ? 'Отключить' : 'Включить'}</button>
           </div>
@@ -3791,7 +3857,7 @@
     const inp = document.getElementById('igCheckHandleInput');
     const out = document.getElementById('igCheckResult');
     if (!inp || !out) return;
-    out.textContent = 'Проверяем…';
+    out.textContent = 'Проверяем подключение…';
     try {
       const res = await fetch('/api/v2/admin/instagram/check', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -3799,8 +3865,8 @@
       });
       const d = await res.json();
       out.textContent = d.ok
-        ? `✅ Доступ подтверждён (${d.mode}), найдено публикаций в пробе: ${d.posts_sample}`
-        : `⚠️ ${d.error || 'Недоступно'} (${d.mode || 'error'})`;
+        ? `Доступ подтверждён (${d.mode}), найдено публикаций: ${d.posts_sample}`
+        : `Подключение недоступно: ${d.error || 'нет токена Graph API'}`;
     } catch (e) { out.textContent = 'Ошибка запроса'; }
   };
   window.previewInstagramPriceAdmin = async function() {
@@ -3810,30 +3876,56 @@
     const meta = document.getElementById('igPreviewMeta');
     const tbl = document.getElementById('igPreviewTable');
     if (!txt || !tbl) return;
-    meta.textContent = (useAi && useAi.checked) ? 'Разбираем (правила + ИИ-fallback)…' : 'Разбираем…';
+    meta.textContent = (useAi && useAi.checked) ? 'Разбираем прайс (правила + ИИ)…' : 'Разбираем прайс…';
     try {
       const res = await fetch('/api/v2/admin/instagram/preview', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ text: txt.value, city: (city && city.value) || 'Все', use_ai: Boolean(useAi && useAi.checked) }),
       });
       const d = await res.json();
-      if (!d.ok) { meta.textContent = d.error || 'Ошибка'; tbl.innerHTML = ''; return; }
-      const srcLabel = d.source === 'hybrid'
-        ? `гибрид (правила: ${d.rules_count || 0} + ИИ: ${d.ai_added_count || 0})`
-        : (d.ai_used ? `ИИ (${d.model || d.provider || 'local'})` : 'правила');
-      const rejLabel = d.rejected_count ? ` · ⚠️ на модерацию: ${d.rejected_count}` : '';
-      meta.textContent = `Распознано позиций: ${d.count} · ${srcLabel}${d.latency_ms ? ' · ' + d.latency_ms + ' мс' : ''}${rejLabel}`;
-      const okHtml = (d.items || []).map(it =>
-        `<div style="padding:4px 0; border-bottom:1px solid var(--border, #334155);">
-          <strong>${_igEsc(it.title)}</strong> — ${Number(it.price).toLocaleString('ru-RU')} ₸
-          ${it.old_price ? `<s style="opacity:.6;">${Number(it.old_price).toLocaleString('ru-RU')} ₸</s>` : ''}
-          <span style="opacity:.75;">[${_igEsc(it.condition)}${it.sim_config ? ' · ' + _igEsc(it.sim_config) : ''}${it.color ? ' · ' + _igEsc(it.color) : ''}${it.source_kind === 'ai_fallback' ? ' · 🤖 ИИ' : ''}]</span>
-        </div>`
-      ).join('') || '<div>Позиции с ценами не найдены.</div>';
+      if (!d.ok) { meta.textContent = d.error || 'Ошибка разбора'; tbl.innerHTML = ''; return; }
+      let srcLabel = 'Правила';
+      if (d.source === 'hybrid') {
+        srcLabel = `Правила (${d.rules_count || 0}) + ИИ (${d.ai_added_count || 0})`;
+      } else if (d.ai_used) {
+        srcLabel = `ИИ (${d.model || d.provider || 'локальная модель'})`;
+      } else if (d.source === 'ai_unavailable') {
+        srcLabel = 'Правила (ИИ недоступен)';
+      }
+      const timeLabel = d.latency_ms ? ` · ${d.latency_ms >= 1000 ? (d.latency_ms / 1000).toFixed(1) + ' с' : Math.round(d.latency_ms) + ' мс'}` : '';
+      const rejLabel = d.rejected_count ? ` · На модерацию: ${d.rejected_count}` : '';
+      meta.textContent = `Найдено позиций: ${d.count} · ${srcLabel}${timeLabel}${rejLabel}`;
+      const okHtml = (d.items && d.items.length)
+        ? `<div class="ig-result-list">${d.items.map(it => {
+            const condLabel = _IG_COND_LABELS[it.condition] || it.condition || 'Новый';
+            const chips = [
+              `<span class="ig-chip">${_igEsc(condLabel)}</span>`,
+              it.storage ? `<span class="ig-chip">${_igEsc(it.storage)}</span>` : '',
+              it.sim_config ? `<span class="ig-chip is-sim">${_igEsc(it.sim_config)}</span>` : '',
+              it.color ? `<span class="ig-chip">${_igEsc(it.color)}</span>` : '',
+              it.source_kind === 'ai_fallback' ? `<span class="ig-chip is-ai">ИИ</span>` : '',
+            ].filter(Boolean).join('');
+            return `<div class="ig-result-row">
+              <div class="ig-result-main">
+                <div class="ig-result-title">${_igEsc(it.title)}</div>
+                <div class="ig-chips">${chips}</div>
+              </div>
+              <div class="ig-price">
+                ${Number(it.price).toLocaleString('ru-RU')} ₸
+                ${it.old_price ? `<span class="ig-old-price">${Number(it.old_price).toLocaleString('ru-RU')} ₸</span>` : ''}
+              </div>
+            </div>`;
+          }).join('')}</div>`
+        : '<div class="ig-meta">Позиции с ценами не найдены.</div>';
       const rejHtml = (d.rejected && d.rejected.length)
-        ? `<div style="margin-top:8px; padding:6px 8px; border-radius:6px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4);">
-            <div style="font-weight:700; margin-bottom:4px;">⚠️ Отклонено / на модерацию (${d.rejected.length}):</div>
-            ${d.rejected.map(r => `<div style="font-size:0.9em; opacity:.9;">• ${_igEsc((r.raw && r.raw.title) || 'без названия')} (${_igEsc((r.raw && r.raw.price) || '—')}) — <code>${_igEsc(r.reason || 'review')}</code></div>`).join('')}
+        ? `<div class="ig-rejected-box">
+            <div style="font-weight:700;">На модерацию (${d.rejected.length}):</div>
+            ${d.rejected.map(r => {
+              const reasonText = _IG_REJECT_REASONS[r.reason] || r.reason || 'Требуется проверка';
+              const rTitle = (r.raw && r.raw.title) || 'Без названия';
+              const rPrice = (r.raw && r.raw.price != null) ? `${Number(r.raw.price).toLocaleString('ru-RU')} ₸` : '—';
+              return `<div>• <strong>${_igEsc(rTitle)}</strong> (${_igEsc(rPrice)}) — ${_igEsc(reasonText)}</div>`;
+            }).join('')}
           </div>`
         : '';
       tbl.innerHTML = okHtml + rejHtml;

@@ -1457,6 +1457,77 @@ class TestInstagramBusinessDiscoveryAndHonestFreshness(unittest.TestCase):
         self.assertEqual(db.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0], 1)
         db.close()
 
+    def test_ig23_verified_title_strips_unconfirmed_specs(self):
+        """IG-23: Неподтверждённые SIM и регион исключаются из итогового title, собранного из проверенных полей."""
+        from domain.instagram_price_parser import _validate_ai_price_payload_detailed
+
+        text = "Отдаём запечатанный айфон 18 про на 256 гб, цвет Glacier, цена 730 тысяч тенге, Астана"
+        ai_rows = [
+            {
+                "title": "iPhone 18 Pro 256GB eSIM Glacier LL/A",
+                "model_header": "iPhone 18 Pro",
+                "price": 730000,
+                "storage": "256GB",
+                "color": "Glacier",
+                "sim_config": "eSIM",
+                "region_or_kit": "LL/A",
+            }
+        ]
+        verified, rejected = _validate_ai_price_payload_detailed(ai_rows, text, default_city="Астана")
+        self.assertEqual(len(verified), 1)
+        self.assertEqual(rejected, [])
+        self.assertIsNone(verified[0].sim_config)
+        self.assertIsNone(verified[0].region_or_kit)
+        self.assertEqual(verified[0].title, "iPhone 18 Pro 256GB Glacier")
+        self.assertNotIn("esim", verified[0].title.lower())
+        self.assertNotIn("ll/a", verified[0].title.lower())
+
+    def test_ig24_thousands_word_forms_ru_and_kz_in_partial_parse(self):
+        """IG-24: Числовые формы «730 тысяч тенге», «730 тыс.», «730 тысяч», «730 мың», «730 мың теңге»
+        распознаются при проверке цены и запускают частичный разбор через ИИ."""
+        import asyncio
+        from unittest.mock import patch
+        from domain.instagram_price_parser import (
+            _has_unparsed_commercial_lines,
+            _price_grounded_in_text,
+            parse_with_ai_router_async,
+        )
+
+        forms = [
+            "Отдаём айфон 18 про 256 гб цвет Glacier за 730 тысяч тенге",
+            "Отдаём айфон 18 про 256 гб цвет Glacier за 730 тыс.",
+            "Отдаём айфон 18 про 256 гб цвет Glacier за 730 тысяч",
+            "Жаңа айфон 18 про 256 гб түсі Glacier бағасы 730 мың",
+            "Жаңа айфон 18 про 256 гб түсі Glacier бағасы 730 мың теңге",
+        ]
+        for line in forms:
+            with self.subTest(line=line):
+                self.assertTrue(_price_grounded_in_text(730000.0, line))
+                full = f"iPhone 18 Pro Max 512GB (Silver) — 980 000 тг\n{line}\n"
+                rules = InstagramPriceParser.parse(full, default_city="Астана")
+                self.assertEqual(len(rules), 1)
+                self.assertTrue(_has_unparsed_commercial_lines(full, rules))
+
+        # Полный цикл частичного разбора с «730 тысяч тенге»
+        partial_post = (
+            "iPhone 18 Pro Max 512GB (Silver) — 980 000 тг\n"
+            "Отдаём запечатанный айфон 18 про на 256 гб, цвет Glacier, за 730 тысяч тенге\n"
+        )
+
+        async def fake_run(task, prompt, *, validate=None, **_kwargs):
+            raw = {"items": [
+                {"title": "iPhone 18 Pro 256GB Glacier", "model_header": "iPhone 18 Pro", "price": 730000, "storage": "256GB", "color": "Glacier"}
+            ]}
+            return {"result": validate(raw) if validate else raw, "source": "local", "provider": "local", "model": "qwen3.5:9b", "fallback_used": False}
+
+        with patch("ai_router.run", side_effect=fake_run):
+            res = asyncio.run(parse_with_ai_router_async(partial_post, default_city="Астана", allow_ai=True))
+        self.assertTrue(res["partial_parse"])
+        self.assertEqual(res["source"], "hybrid")
+        self.assertEqual(res["rules_count"], 1)
+        self.assertEqual(res["ai_added_count"], 1)
+        self.assertEqual(sorted(it.price for it in res["items"]), [730000.0, 980000.0])
+
 
 if __name__ == "__main__":
     unittest.main()
