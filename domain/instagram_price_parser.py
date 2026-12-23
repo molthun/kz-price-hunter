@@ -1167,11 +1167,11 @@ def _build_ai_price_prompt(text: str) -> str:
         "1. НЕ выдумывай цены, модели, память, SIM или цвета, которых нет в тексте.\n"
         "2. ПОЛНОСТЬЮ ИГНОРИРУЙ первый/первоначальный взнос, предоплату, ежемесячный платёж, рассрочку и кредит.\n"
         "3. Различай конфигурации SIM (SIM+eSIM, eSIM, 2 SIM, SIM) и цветовые группы как отдельные позиции.\n"
-        "4. Верни СТРОГО JSON-массив объектов без пояснений:\n"
-        '[{"title": "iPhone 18 Pro 256GB", "price": 770000, "model_header": "iPhone 18 Pro", '
+        "4. Верни СТРОГО JSON-объект вида {\"items\": [...]} без пояснений:\n"
+        '{"items": [{"title": "iPhone 18 Pro 256GB", "price": 770000, "model_header": "iPhone 18 Pro", '
         '"storage": "256GB", "ram": null, "color": "Silver", "sim_config": "eSIM", '
-        '"region_or_kit": null, "condition": "NEW"}]\n'
-        "Если товаров с полной ценой нет — верни [].\n\n"
+        '"region_or_kit": null, "condition": "NEW"}]}\n'
+        "Если товаров с полной ценой нет — верни {\"items\": []}.\n\n"
         f"{data_block}"
     )
 
@@ -1197,8 +1197,13 @@ def _validate_ai_price_payload_detailed(
             parsed = json.loads(m.group(0))
         except ValueError:
             return [], []
-    elif isinstance(raw_or_parsed, dict) and isinstance(raw_or_parsed.get("items"), list):
-        parsed = raw_or_parsed["items"]
+    elif isinstance(raw_or_parsed, dict):
+        if isinstance(raw_or_parsed.get("items"), list):
+            parsed = raw_or_parsed["items"]
+        elif "title" in raw_or_parsed and "price" in raw_or_parsed:
+            parsed = [raw_or_parsed]
+        else:
+            return [], []
     if not isinstance(parsed, list):
         return [], []
 
@@ -1458,7 +1463,7 @@ async def parse_with_ai_router_async(
         }
 
     import ai_router
-    cache_key = f"v2|{compute_post_content_hash(text)}|{default_city}|{default_condition}"
+    cache_key = f"v3|{compute_post_content_hash(text)}|{default_city}|{default_condition}"
     prompt = _build_ai_price_prompt(text)
 
     def _validate(raw_resp: Any) -> Any:
