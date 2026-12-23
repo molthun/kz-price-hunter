@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import json
 import logging
 import re
 import sqlite3
@@ -451,7 +452,97 @@ class SocialOfferPipeline:
                 raise
             if saved:
                 saved_offers.append(saved)
+
+        # TG-11: безопасная проверка актуальности по последовательным полным ежедневным сводкам
+        # (не применяется к частичным публикациям и не помечает товар проданным только по отсутствию).
+        present_instance_ids = {
+            str(getattr(c, "instance_id", "") or "").strip()
+            for c, _ in selected
+            if str(getattr(c, "instance_id", "") or "").strip().startswith("post:")
+        }
+        if self._is_full_summary_observation(observation, present_instance_ids):
+            self._reconcile_summary_availability(observation, channel_id, present_instance_ids)
+
         return saved_offers
+
+    FULL_SUMMARY_MIN_LINKED_ITEMS = 10
+
+    @classmethod
+    def _is_full_summary_observation(
+        cls,
+        observation: ContentObservation,
+        present_instance_ids: set,
+    ) -> bool:
+        """TG-11: определяет полную ежедневную сводку (достаточно привязанных экземпляров),
+        чтобы не применять логику полного прайса к одиночным и частичным публикациям."""
+        meta = observation.raw_metadata or {}
+        if str(meta.get("platform") or "").lower() != "telegram":
+            return False
+        return len(present_instance_ids) >= cls.FULL_SUMMARY_MIN_LINKED_ITEMS
+
+    def _reconcile_summary_availability(
+        self,
+        observation: ContentObservation,
+        channel_id: str,
+        present_instance_ids: set,
+    ) -> None:
+        """TG-11: фиксирует подтверждение или последовательное отсутствие экземпляров в полных сводках
+        БЕЗ автоматического перевода в OUT_OF_STOCK / деактивации."""
+        summary_post_id = str(observation.post_id or "")
+        summary_time = self._post_time(observation)
+        rows = self.offers.fetchall(
+            """
+            SELECT * FROM offers
+            WHERE channel_id = ? AND is_active = 1 AND availability != ?
+            """,
+            (channel_id, Availability.OUT_OF_STOCK),
+        )
+        for row in rows:
+            offer = Offer.from_row(row)
+            payload = dict(offer.raw_payload or {})
+            inst_id = str((payload.get("variant") or {}).get("instance_id") or "").strip()
+            if not inst_id.startswith("post:"):
+                continue
+
+            changed = False
+            if inst_id in present_instance_ids:
+                last_seen = str(payload.get("last_seen_in_summary_at") or "")
+                last_seen_pid = str(payload.get("last_seen_in_summary_post_id") or "")
+                if not last_seen or not self._is_older_or_equal_ts(
+                    summary_time, summary_post_id, last_seen, last_seen_pid, "telegram"
+                ) or summary_post_id == last_seen_pid:
+                    payload["last_seen_in_summary_post_id"] = summary_post_id
+                    payload["last_seen_in_summary_at"] = summary_time
+                    payload["missing_from_summaries_count"] = 0
+                    payload["missing_from_summary_post_ids"] = []
+                    payload["availability_check_status"] = "confirmed"
+                    payload["needs_availability_check"] = False
+                    changed = True
+            else:
+                # Хронология: более старая сводка не может помечать более свежий экземпляр
+                ref_time = str(payload.get("last_seen_in_summary_at") or offer.published_at or "")
+                ref_pid = str(payload.get("last_seen_in_summary_post_id") or payload.get("source_post_id") or "")
+                if ref_time and self._is_older_or_equal_ts(
+                    summary_time, summary_post_id, ref_time, ref_pid, "telegram"
+                ):
+                    continue
+                missing_ids = list(payload.get("missing_from_summary_post_ids") or [])
+                if summary_post_id and summary_post_id not in missing_ids:
+                    missing_ids.append(summary_post_id)
+                miss_cnt = len(missing_ids)
+                payload["missing_from_summary_post_ids"] = missing_ids
+                payload["missing_from_summaries_count"] = miss_cnt
+                payload["last_missing_summary_post_id"] = summary_post_id
+                payload["last_missing_summary_at"] = summary_time
+                payload["availability_check_status"] = "needs_verification" if miss_cnt >= 2 else "unconfirmed"
+                payload["needs_availability_check"] = bool(miss_cnt >= 2)
+                changed = True
+
+            if changed:
+                self.offers.execute(
+                    "UPDATE offers SET raw_payload_json = ? WHERE id = ?",
+                    (json.dumps(payload, ensure_ascii=False), offer.id),
+                )
 
     def _write_line(
         self,

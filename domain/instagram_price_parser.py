@@ -93,11 +93,29 @@ class InstagramPriceItem:
         return asdict(self)
 
 
-def compute_post_content_hash(text: str, media_urls: Optional[Iterable[str]] = None) -> str:
-    """Детерминированный SHA-256 содержимого поста для отслеживания правок текста и медиа."""
+def compute_post_content_hash(
+    text: str,
+    media_urls: Optional[Iterable[str]] = None,
+    inline_post_links: Optional[Dict[Any, Any]] = None,
+) -> str:
+    """Детерминированный SHA-256 содержимого поста для отслеживания правок текста, медиа и ссылок (TG-10)."""
     norm_text = " ".join((text or "").split()).strip()
     norm_media = sorted(str(u).strip() for u in (media_urls or ()) if u and str(u).strip())
     payload = f"{norm_text}\n---\n" + "\n".join(norm_media)
+    if inline_post_links:
+        norm_links: List[Tuple[int, str]] = []
+        for k, v in inline_post_links.items():
+            v_str = str(v or "").strip()
+            if not v_str:
+                continue
+            try:
+                k_int = int(k)
+            except (TypeError, ValueError):
+                k_int = -1
+            norm_links.append((k_int, v_str))
+        if norm_links:
+            norm_links.sort()
+            payload += "\n---\n" + "\n".join(f"{k}:{v}" for k, v in norm_links)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -589,13 +607,25 @@ def is_sold_status_text(text: str) -> bool:
     return False
 
 
+_SERVICE_EMOJI_RE = re.compile(
+    r"[💵💰💸💳🏷🔋📱💻⌚🎧🎮📷🖥📺✨⭐️🌟🔥⚡💥💎📍✅☑️❌✔️🟢🔴🟡🔵⚪⚫🟣🟠📞☎️👇⬇️➡️⬅️📦🎁🆕💯❗️‼️\ufe0f]+"
+)
+
+
+def _strip_service_emojis(text: str) -> str:
+    """TG-12: удаляет служебные эмодзи и маркеры цены/статуса из нормализованных названий."""
+    if not text:
+        return text
+    return " ".join(_SERVICE_EMOJI_RE.sub(" ", text).split()).strip(" :-–—•·,")
+
+
 def _clean_header_text(line: str) -> str:
     text = _URL_RE.sub("", line)
     text = _HANDLE_OR_TAG_RE.sub("", text)
     text = _LEADING_BULLET_RE.sub("", text)
     text = _normalize_storage_typos(text)
+    text = _strip_service_emojis(text)
     text = re.sub(r"[:\-–—•·\s]+$", "", text).strip()
-    text = re.sub(r"[\s🔥⚡💥💎📱💻⌚🎧🎮📷🖥📺✨⭐️🌟📍✅☑️👇⬇️]+$", "", text).strip()
     return " ".join(text.split())
 
 
@@ -669,8 +699,8 @@ def _compose_title(
     region_kit: Optional[str],
     fallback_left: str = "",
 ) -> str:
-    base_model = _normalize_storage_typos(base_model)
-    fallback_left = _normalize_storage_typos(fallback_left)
+    base_model = _strip_service_emojis(_normalize_storage_typos(base_model))
+    fallback_left = _strip_service_emojis(_normalize_storage_typos(fallback_left))
     parts: List[str] = [base_model] if base_model else []
     base_low = base_model.lower()
     if ram and storage:
@@ -907,7 +937,7 @@ class InstagramPriceParser:
                 flags=re.I,
             ).strip()
             left = _LEADING_BULLET_RE.sub("", left).strip(" :-–—•*·,")
-            left = re.sub(r"[\s🔥⚡💥💎📱💻⌚🎧🎮📷🖥📺✨⭐️🌟📍✅☑️]+$", "", left).strip()
+            left = _strip_service_emojis(left)
 
             right = work_line[prices[-1][2]:].strip()
             storage, ram = _extract_storage_and_ram(left)

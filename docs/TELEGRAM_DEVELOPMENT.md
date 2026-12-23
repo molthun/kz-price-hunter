@@ -1,7 +1,12 @@
-# ✈️ Разработка универсального сборщика цен из Telegram (v7.0.1)
+# ✈️ Разработка универсального сборщика цен из Telegram (v7.0.2)
 
-**Статус:** Реализовано (TG-01–TG-09)  
+**Статус:** Реализовано (TG-01–TG-12)  
 **Пилотный магазин:** `4mobile` (`seller_fourmobile`), канал [`https://t.me/s/formobilekz`](https://t.me/s/formobilekz) (г. Караганда); прямой канал `chan_fourmobile_direct` — г. Астана.
+
+## 5. Доработки по приёмке v7.0.1 (TG-10–TG-12)
+- **TG-10 (P1):** нормализованные `inline_post_links` включены в `compute_post_content_hash()` — изменение ссылки при неизменном тексте вызывает повторную обработку поста без дублей.
+- **TG-11 (P1):** безопасная проверка актуальности по последовательным полным ежедневным сводкам (`FULL_SUMMARY_MIN_LINKED_ITEMS = 10`): частичные публикации не затрагивают чужие позиции; исчезнувшие из полных сводок экземпляры (`4047`, `3570`, `4111`, `4129`) не помечаются проданными автоматически, а получают метаданные `missing_from_summaries_count`, `missing_from_summary_post_ids`, `availability_check_status = "unconfirmed" | "needs_verification"`.
+- **TG-12 (P2):** `_strip_service_emojis()` очищает служебные эмодзи и маркеры цены (`💵`, `💰`, `🔋`, `📱` и др.) из нормализованных названий (`iPhone 15 Pro 128GB 💵` → `iPhone 15 Pro 128GB`).
 
 ## 4. Исправления по независимой приёмке v7.0.0 (TG-06–TG-09)
 - **TG-06 (P0):** `TelegramChannelConnector.parse_posts()` отделяет основной текст `.tgme_widget_message_text.js-message_text` от цитаты `.tgme_widget_message_reply` и извлекает `reply_to_post_id`. `SocialOfferPipeline._handle_reply_sold_event()` обрабатывает `ПРОДАНО`/`САТЫЛДЫ`/`SOLD` как событие деактивации исходного экземпляра (`is_active=0`, `OUT_OF_STOCK`), сохраняя `offer.id` и `offer_price_history`, без создания офферов из цитат и с хронологической защитой от реактивации старым прайсом.

@@ -549,6 +549,145 @@ class TestTelegramV701AcceptanceFixes(unittest.TestCase):
         self.assertEqual(items[0].title, "iPhone 15 Pro 128GB")
         self.assertNotIn("128b", items[0].title.lower())
 
+    def test_tg10_inline_post_links_affect_content_hash_and_reprocess_without_duplicates(self):
+        from domain.social_connector import posts_to_observations
+        conn = _make_memory_db()
+        src = _seed_fourmobile(conn)
+
+        post_v1 = FetchedPost(
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="formobilekz",
+            post_id="4275",
+            post_url="https://t.me/formobilekz/4275",
+            text="Б/У Устройства:\n📱\niPhone 15 128Gb\n🔋\n76%-200.000₸(чёрный)",
+            published_at="2026-12-20T10:00:00+00:00",
+            inline_post_links={2: "4273"},
+        )
+        # Тот же самый текст, но изменилась ссылка на исходный пост (4273 -> 4299)
+        post_v2 = FetchedPost(
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="formobilekz",
+            post_id="4275",
+            post_url="https://t.me/formobilekz/4275",
+            text="Б/У Устройства:\n📱\niPhone 15 128Gb\n🔋\n76%-200.000₸(чёрный)",
+            published_at="2026-12-20T10:00:00+00:00",
+            inline_post_links={2: "4299"},
+        )
+        h1 = posts_to_observations([post_v1], src)[0].raw_metadata["content_hash"]
+        h2 = posts_to_observations([post_v2], src)[0].raw_metadata["content_hash"]
+        self.assertNotEqual(h1, h2)
+
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[post_v1]):
+            r1 = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(r1.unchanged, 0)
+            self.assertEqual(r1.active_offers, 1)
+
+        # Повторный импорт без изменений -> unchanged=1
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[post_v1]):
+            r1_dup = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(r1_dup.unchanged, 1)
+
+        # Импорт с изменённой ссылкой -> повторная обработка (updated=1, unchanged=0)
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[post_v2]):
+            r2 = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(r2.unchanged, 0)
+            self.assertEqual(r2.updated, 1)
+
+        # Оба экземпляра (4273 и 4299) имеют собственный instance_id и историю цен без дублей
+        rows = conn.execute(
+            "SELECT id, url FROM offers WHERE channel_id = ? ORDER BY url",
+            ("chan_fourmobile_telegram_formobilekz",),
+        ).fetchall()
+        self.assertEqual([r["url"] for r in rows], ["https://t.me/formobilekz/4273", "https://t.me/formobilekz/4299"])
+
+    def test_tg11_sequential_summaries_flag_missing_without_auto_sold_and_skip_partial_posts(self):
+        import json
+        conn = _make_memory_db()
+        src = _seed_fourmobile(conn)
+
+        def _make_full_summary(post_id: str, published_at: str, ids: list) -> FetchedPost:
+            lines = [f"20.12.2026", "Б/У Устройства:"]
+            links = {}
+            for idx, pid in enumerate(ids):
+                lines.append("📱")
+                model_line_idx = len(lines)
+                lines.append(f"iPhone 13 128Gb")
+                links[model_line_idx] = str(pid)
+                lines.append("🔋")
+                lines.append(f"{80 + (idx % 10)}%-180.000₸(чёрный)")
+            return FetchedPost(
+                platform=SocialPlatform.TELEGRAM,
+                channel_handle="formobilekz",
+                post_id=post_id,
+                post_url=f"https://t.me/formobilekz/{post_id}",
+                text="\n".join(lines),
+                published_at=published_at,
+                inline_post_links=links,
+            )
+
+        base_ids = ["4047", "3570", "4111", "4129", "4201", "4202", "4203", "4204", "4205", "4206", "4207", "4208"]
+        reduced_ids = ["4201", "4202", "4203", "4204", "4205", "4206", "4207", "4208", "4209", "4210", "4211"]
+
+        s4275 = _make_full_summary("4275", "2026-12-20T05:17:59+00:00", base_ids)
+        s4279 = _make_full_summary("4279", "2026-12-21T06:40:49+00:00", base_ids)
+        # Частичная публикация (3 товара) — НЕ должна помечать остальные как отсутствующие!
+        partial = _make_full_summary("4280", "2026-12-21T12:00:00+00:00", ["4201", "4202", "4203"])
+        s4281 = _make_full_summary("4281", "2026-12-22T07:23:43+00:00", reduced_ids)
+        s4284 = _make_full_summary("4284", "2026-12-23T06:55:19+00:00", reduced_ids)
+
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[s4275, s4279, partial]):
+            social_ingest.ingest_source(src, conn=conn)
+
+        # После частичной публикации 4280 экземпляры 4047/3570/4111/4129 всё ещё confirmed (0 пропусков)
+        for pid in ("4047", "3570", "4111", "4129"):
+            row = conn.execute(
+                "SELECT is_active, availability, raw_payload_json FROM offers WHERE url = ?",
+                (f"https://t.me/formobilekz/{pid}",),
+            ).fetchone()
+            meta = json.loads(row["raw_payload_json"])
+            self.assertEqual(row["is_active"], 1)
+            self.assertEqual(row["availability"], Availability.IN_STOCK)
+            self.assertEqual(meta.get("missing_from_summaries_count", 0), 0)
+            self.assertEqual(meta.get("availability_check_status"), "confirmed")
+
+        # После двух последовательных полных сводок без них (4281 и 4284):
+        # товары НЕ переводятся автоматически в OUT_OF_STOCK, но помечаются needs_verification!
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[s4281, s4284]):
+            social_ingest.ingest_source(src, conn=conn)
+
+        for pid in ("4047", "3570", "4111", "4129"):
+            row = conn.execute(
+                "SELECT is_active, availability, raw_payload_json FROM offers WHERE url = ?",
+                (f"https://t.me/formobilekz/{pid}",),
+            ).fetchone()
+            meta = json.loads(row["raw_payload_json"])
+            self.assertEqual(row["is_active"], 1)
+            self.assertEqual(row["availability"], Availability.IN_STOCK)
+            self.assertEqual(meta.get("missing_from_summaries_count"), 2)
+            self.assertEqual(meta.get("missing_from_summary_post_ids"), ["4281", "4284"])
+            self.assertEqual(meta.get("availability_check_status"), "needs_verification")
+            self.assertTrue(meta.get("needs_availability_check"))
+
+        # Присутствующий экземпляр 4201 остаётся confirmed
+        row_ok = conn.execute(
+            "SELECT raw_payload_json FROM offers WHERE url = ?",
+            ("https://t.me/formobilekz/4201",),
+        ).fetchone()
+        meta_ok = json.loads(row_ok["raw_payload_json"])
+        self.assertEqual(meta_ok.get("availability_check_status"), "confirmed")
+        self.assertEqual(meta_ok.get("missing_from_summaries_count"), 0)
+
+    def test_tg12_service_emojis_stripped_from_normalized_titles(self):
+        cases = [
+            "iPhone 15 Pro 128GB 💵 345 000 ₸",
+            "📱 iPhone 15 Pro 128b 💵\n🔋\n89%\n💵\n345.000₸",
+        ]
+        for text in cases:
+            items = InstagramPriceParser.parse(text, default_city="Караганда")
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0].title, "iPhone 15 Pro 128GB")
+            self.assertNotIn("💵", items[0].title)
+
 
 if __name__ == "__main__":
     unittest.main()

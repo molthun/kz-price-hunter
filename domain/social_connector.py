@@ -556,7 +556,11 @@ def posts_to_observations(
         hash_text = post.text or ""
         if post.reply_to_post_id:
             hash_text = f"reply:{post.reply_to_post_id}\n{hash_text}"
-        content_hash = compute_post_content_hash(hash_text, post.media_urls)
+        content_hash = compute_post_content_hash(
+            hash_text,
+            post.media_urls,
+            inline_post_links=post.inline_post_links,
+        )
         # Для постов Instagram с известной датой публикации задаём автоматический TTL (7 дней),
         # чтобы устаревшие прайсы не висели вечно (IG-04).
         expires_at = None
