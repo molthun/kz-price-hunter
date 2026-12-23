@@ -260,6 +260,123 @@ iPhone 18 Pro 256GB
         items = InstagramPriceParser.parse(caption)
         self.assertEqual(items, [])
 
+    def test_ig11_natural_russian_and_kazakh_sim_headers(self):
+        """IG-11: Естественные заголовки SIM из реального формата поста магазина."""
+        caption = """
+iPhone 18 Pro
+С поддержкой физической сим-карты+e-sim, по цене:
+256gb-770.000тг.
+(Silver)
+Без физической сим-карты,только e-sim+e-sim, по цене:
+256gb-770.000тг.
+(Silver)
+"""
+        items = InstagramPriceParser.parse(caption, default_city="Астана")
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0].storage, "256GB")
+        self.assertEqual(items[0].sim_config, "SIM+eSIM")
+        self.assertEqual(items[0].color, "Silver")
+        self.assertEqual(items[0].price, 770000.0)
+
+        self.assertEqual(items[1].storage, "256GB")
+        self.assertEqual(items[1].sim_config, "eSIM")
+        self.assertEqual(items[1].color, "Silver")
+        self.assertEqual(items[1].price, 770000.0)
+
+    def test_ig12_universal_colors_unknown_groups_and_promo_rejection(self):
+        """IG-12: Универсальные цвета (Glacier, Burgundy, незнакомые составные) + отсев рекламы."""
+        caption = """
+iPhone 18 Pro
+256gb-770.000тг.
+(Silver,Glacier,Black)
+256gb-770.000тг.
+(Burgundy)
+512gb-910.000тг. (Cosmic Mist, Velvet Plum)
+1tb-1.140.000тг. (гарантия 1 год)
+(бесплатная доставка по Астане)
+(оригинал, в наличии)
+"""
+        items = InstagramPriceParser.parse(caption, default_city="Астана")
+        self.assertEqual(len(items), 4)
+
+        self.assertEqual(items[0].storage, "256GB")
+        self.assertEqual(items[0].color, "Silver / Glacier / Black")
+        self.assertEqual(items[0].price, 770000.0)
+
+        self.assertEqual(items[1].storage, "256GB")
+        self.assertEqual(items[1].color, "Burgundy")
+        self.assertEqual(items[1].price, 770000.0)
+
+        self.assertEqual(items[2].storage, "512GB")
+        self.assertEqual(items[2].color, "Cosmic Mist / Velvet Plum")
+        self.assertEqual(items[2].price, 910000.0)
+
+        # Рекламные скобки не должны приниматься за цвет
+        self.assertEqual(items[3].storage, "1TB")
+        self.assertIsNone(items[3].color)
+        self.assertEqual(items[3].price, 1140000.0)
+
+    def test_ig13_full_32_line_control_price_list_verifies_every_field(self):
+        """IG-13: Полный 32-строчный прайс в реальном формате с проверкой всех полей каждой строки."""
+        specs = [
+            ("iPhone 18 Pro", "С поддержкой физической сим-карты+e-sim, по цене:", "256gb-770.000тг.", "(Silver,Glacier,Black)", "256GB", "SIM+eSIM", "Silver / Glacier / Black", 770000.0),
+            ("iPhone 18 Pro", None, "256gb-770.000тг.", "(Burgundy)", "256GB", "SIM+eSIM", "Burgundy", 770000.0),
+            ("iPhone 18 Pro", None, "512gb-910.000тг.", "(Silver,Glacier)", "512GB", "SIM+eSIM", "Silver / Glacier", 910000.0),
+            ("iPhone 18 Pro", None, "512gb-910.000тг.", "(Black,Burgundy)", "512GB", "SIM+eSIM", "Black / Burgundy", 910000.0),
+            ("iPhone 18 Pro", None, "1tb-1.080.000тг.", "(Silver)", "1TB", "SIM+eSIM", "Silver", 1080000.0),
+            ("iPhone 18 Pro", None, "1tb-1.090.000тг.", "(Glacier)", "1TB", "SIM+eSIM", "Glacier", 1090000.0),
+            ("iPhone 18 Pro", None, "1tb-1.100.000тг.", "(Black)", "1TB", "SIM+eSIM", "Black", 1100000.0),
+            ("iPhone 18 Pro", None, "1tb-1.140.000тг.", "(Burgundy)", "1TB", "SIM+eSIM", "Burgundy", 1140000.0),
+            ("iPhone 18 Pro", "Без физической сим-карты,только e-sim+e-sim, по цене:", "256gb-740.000тг.", "(Silver,Glacier)", "256GB", "eSIM", "Silver / Glacier", 740000.0),
+            ("iPhone 18 Pro", None, "256gb-740.000тг.", "(Black,Burgundy)", "256GB", "eSIM", "Black / Burgundy", 740000.0),
+            ("iPhone 18 Pro", None, "256gb-770.000тг.", "(Silver)", "256GB", "eSIM", "Silver", 770000.0),
+            ("iPhone 18 Pro", None, "512gb-880.000тг.", "(Glacier)", "512GB", "eSIM", "Glacier", 880000.0),
+            ("iPhone 18 Pro", None, "512gb-890.000тг.", "(Burgundy)", "512GB", "eSIM", "Burgundy", 890000.0),
+            ("iPhone 18 Pro", None, "512gb-910.000тг.", "(Black)", "512GB", "eSIM", "Black", 910000.0),
+            ("iPhone 18 Pro", None, "1tb-1.050.000тг.", "(Silver,Black)", "1TB", "eSIM", "Silver / Black", 1050000.0),
+            ("iPhone 18 Pro", None, "1tb-1.060.000тг.", "(Glacier,Burgundy)", "1TB", "eSIM", "Glacier / Burgundy", 1060000.0),
+            ("iPhone 18 Pro Max", "С поддержкой физической сим-карты+e-sim, по цене:", "256gb-850.000тг.", "(Silver,Glacier)", "256GB", "SIM+eSIM", "Silver / Glacier", 850000.0),
+            ("iPhone 18 Pro Max", None, "256gb-850.000тг.", "(Black,Burgundy)", "256GB", "SIM+eSIM", "Black / Burgundy", 850000.0),
+            ("iPhone 18 Pro Max", None, "256gb-910.000тг.", "(Cosmic Orange)", "256GB", "SIM+eSIM", "Cosmic Orange", 910000.0),
+            ("iPhone 18 Pro Max", None, "512gb-980.000тг.", "(Silver)", "512GB", "SIM+eSIM", "Silver", 980000.0),
+            ("iPhone 18 Pro Max", None, "512gb-990.000тг.", "(Glacier)", "512GB", "SIM+eSIM", "Glacier", 990000.0),
+            ("iPhone 18 Pro Max", None, "512gb-1.010.000тг.", "(Burgundy)", "512GB", "SIM+eSIM", "Burgundy", 1010000.0),
+            ("iPhone 18 Pro Max", None, "1tb-1.140.000тг.", "(Silver,Black)", "1TB", "SIM+eSIM", "Silver / Black", 1140000.0),
+            ("iPhone 18 Pro Max", None, "1tb-1.140.000тг.", "(Glacier,Burgundy)", "1TB", "SIM+eSIM", "Glacier / Burgundy", 1140000.0),
+            ("iPhone 18 Pro Max", "Без физической сим-карты,только e-sim+e-sim, по цене:", "256gb-810.000тг.", "(Silver)", "256GB", "eSIM", "Silver", 810000.0),
+            ("iPhone 18 Pro Max", None, "256gb-820.000тг.", "(Glacier)", "256GB", "eSIM", "Glacier", 820000.0),
+            ("iPhone 18 Pro Max", None, "256gb-830.000тг.", "(Burgundy)", "256GB", "eSIM", "Burgundy", 830000.0),
+            ("iPhone 18 Pro Max", None, "512gb-940.000тг.", "(Silver,Black)", "512GB", "eSIM", "Silver / Black", 940000.0),
+            ("iPhone 18 Pro Max", None, "512gb-950.000тг.", "(Glacier,Burgundy)", "512GB", "eSIM", "Glacier / Burgundy", 950000.0),
+            ("iPhone 18 Pro Max", None, "1tb-1.110.000тг.", "(Silver)", "1TB", "eSIM", "Silver", 1110000.0),
+            ("iPhone 18 Pro Max", None, "1tb-1.120.000тг.", "(Glacier)", "1TB", "eSIM", "Glacier", 1120000.0),
+            ("iPhone 18 Pro Max", None, "1tb-1.140.000тг.", "(Burgundy)", "1TB", "eSIM", "Burgundy", 1140000.0),
+        ]
+        lines = ["Друзья, поступление iPhone 18 серии в наличии! Астана"]
+        prev_model = None
+        for model, sim_hdr, price_ln, color_ln, *_ in specs:
+            if model != prev_model:
+                lines.append(model.replace("iPhone ", ""))
+                prev_model = model
+            if sim_hdr:
+                lines.append(sim_hdr)
+            lines.append(price_ln)
+            lines.append(color_ln)
+
+        items = InstagramPriceParser.parse("\n".join(lines), default_city="Астана")
+        self.assertEqual(len(items), 32)
+        for idx, (item, spec) in enumerate(zip(items, specs)):
+            model, _sim_hdr, _pl, _cl, exp_storage, exp_sim, exp_color, exp_price = spec
+            with self.subTest(row=idx + 1, model=model, storage=exp_storage, sim=exp_sim, color=exp_color):
+                self.assertTrue(
+                    item.title.startswith(f"{model} {exp_storage}"),
+                    f"row {idx + 1}: unexpected title {item.title!r}",
+                )
+                self.assertEqual(item.storage, exp_storage)
+                self.assertEqual(item.sim_config, exp_sim)
+                self.assertEqual(item.color, exp_color)
+                self.assertEqual(item.price, exp_price)
+
 
 class TestInstagramBusinessDiscoveryAndHonestFreshness(unittest.TestCase):
     def test_business_discovery_fetch_carousel_and_check_access(self):

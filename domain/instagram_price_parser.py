@@ -87,7 +87,7 @@ _NON_PRODUCT_LINE_RE = re.compile(
     r"предоплат\w*|аванс\b|залог\b|депозит\b|переплат\w*|доплат\w*|"
     r"ежемесячн\w*|в\s+месяц\b|/\s*мес\.?\b|айына\b|ай\s+сайын\b|"
     r"кредитн\w*\s+плат[её]ж|плат[её]ж\s+в\s+месяц|ай\s+сайынғы\s+төлем|"
-    r"гарантия|кепілдік|звоните|пишите|хабарласыңыз|тапсырыс|заказ\s+в|"
+    r"звоните|пишите|хабарласыңыз|тапсырыс|заказ\s+в|"
     r"подписывайтесь|тіркеліңіз|обмен\s+и\s+возврат|trade[- ]?in)"
 )
 
@@ -144,13 +144,46 @@ _RAM_ROM_RE = re.compile(r"\b(4|6|8|12|16|18|24|32|36|48|64)\s*/\s*(64|128|256|5
 _STORAGE_EXPLICIT_RE = re.compile(r"\b(32|64|128|256|512)\s*(?:gb|гб)\b|\b([124])\s*(?:tb|тб)\b", re.I)
 _STORAGE_BARE_START_RE = re.compile(r"^(?:[-•*▪️▫️🔹🔸✅⚡🔥📱💻⌚🎧\s]*)(64|128|256|512|1024)(?=\s*(?:gb|гб|\b))", re.I)
 
-# SIM / eSIM конфигурации (строгий порядок: сначала комбинированные!)
+# SIM / eSIM конфигурации (строгий порядок: сначала «без физ. SIM / только eSIM», затем комбинированные!)
 _SIM_PATTERNS: Tuple[Tuple[re.Pattern, str], ...] = (
-    (re.compile(r"(?i)\b(?:2\s*esim|dual\s*esim|esim\s*\+\s*esim|только\s*esim|only\s*esim)\b"), "eSIM"),
-    (re.compile(r"(?i)\b(?:sim\s*\+\s*esim|esim\s*\+\s*sim|nano[- ]?sim\s*\+\s*esim|1\s*sim\s*\+\s*esim|физ\.?\s*sim\s*\+\s*esim)\b"), "SIM+eSIM"),
-    (re.compile(r"(?i)\b(?:2\s*(?:физ\.?\s*)?sim|dual\s*sim|2\s*сим|две\s*сим|екі\s*сим|sim\s*\+\s*sim)\b"), "2 SIM"),
-    (re.compile(r"(?i)\b(?:esim|есим|e-sim)\b"), "eSIM"),
-    (re.compile(r"(?i)\b(?:1\s*sim|nano[- ]?sim|физ\.?\s*sim)\b"), "SIM"),
+    (
+        re.compile(
+            r"(?i)(?:"
+            r"без\s+физическ\w*\s+(?:сим(?:[- ]?карт\w*)?|sim)|"
+            r"физикалық\s+(?:sim|сим)[- ]?сіз|"
+            r"\b(?:2\s*e[- ]?sim|dual\s*e[- ]?sim|e[- ]?sim\s*\+\s*e[- ]?sim|"
+            r"только\s+e[- ]?sim|тек\s+e[- ]?sim|only\s+e[- ]?sim)\b"
+            r")"
+        ),
+        "eSIM",
+    ),
+    (
+        re.compile(
+            r"(?i)(?:"
+            r"(?:с\s+поддержк\w*\s+)?физическ\w*\s+(?:сим(?:[- ]?карт\w*)?|sim)\s*\+\s*(?:e[- ]?sim|есим)|"
+            r"физикалық\s+(?:сим(?:[- ]?карт\w*)?|sim)\s*\+\s*(?:e[- ]?sim|есим)|"
+            r"\b(?:sim\s*\+\s*e[- ]?sim|e[- ]?sim\s*\+\s*sim|nano[- ]?sim\s*\+\s*e[- ]?sim|"
+            r"1\s*sim\s*\+\s*e[- ]?sim|физ\.?\s*(?:sim|сим)\s*\+\s*(?:e[- ]?sim|есим)|"
+            r"сим(?:[- ]?карт\w*)?\s*\+\s*(?:e[- ]?sim|есим))\b"
+            r")"
+        ),
+        "SIM+eSIM",
+    ),
+    (
+        re.compile(
+            r"(?i)\b(?:2\s*(?:физ\.?\s*|физическ\w*\s+)?(?:sim|сим(?:[- ]?карт\w*)?)|dual\s*sim|"
+            r"две\s+(?:физическ\w*\s+)?сим(?:[- ]?карт\w*)?|екі\s+(?:физикалық\s+)?(?:sim|сим)|sim\s*\+\s*sim)\b"
+        ),
+        "2 SIM",
+    ),
+    (re.compile(r"(?i)\b(?:e[- ]?sim|есим)\b"), "eSIM"),
+    (
+        re.compile(
+            r"(?i)\b(?:1\s*(?:физ\.?\s*)?(?:sim|сим)|nano[- ]?sim|физ\.?\s*(?:sim|сим)|"
+            r"одна\s+физическ\w*\s+сим(?:[- ]?карт\w*)?)\b"
+        ),
+        "SIM",
+    ),
 )
 
 # Региональные коды / комплектация
@@ -160,7 +193,7 @@ _REGION_KIT_RE = re.compile(
     r"без\s+коробки|полный\s+комплект|толық\s+жинақ|в\s+коробке|с\s+коробкой)\b"
 )
 
-# Цвета и группы цветов (EN + RU + KZ)
+# Цвета и группы цветов (EN + RU + KZ) + универсальный парсер цвет-токенов (IG-12)
 _COLOR_GROUP_RE = re.compile(
     r"(?i)\b(?:все\s+цвета|любой\s+цвет|в\s+ассортименте|барлық\s+түстер|түстері\s+бар|all\s+colors)\b"
 )
@@ -169,15 +202,40 @@ _COLOR_WORDS_RE = re.compile(
     r"desert\s+titanium|natural\s+titanium|black\s+titanium|white\s+titanium|blue\s+titanium|"
     r"titanium\s+(?:black|gray|grey|silver|blue|white|violet|yellow|jade|pink|gold)|"
     r"space\s+(?:gray|grey|black)|midnight|starlight|ultramarine|teal|pink|silver|gold|graphite|sierra\s+blue|"
-    r"alpine\s+green|deep\s+purple|sky\s+blue|cosmic\s+orange|sage|lavender|mist\s+blue|deep\s+blue|"
+    r"alpine\s+green|deep\s+purple|sky\s+blue|cosmic\s+orange|sage|lavender|mist\s+blue|deep\s+blue|ice\s+blue|"
+    r"glacier|burgundy|obsidian|porcelain|hazel|aloe|amber|cobalt|onyx|marble|navy|emerald|crimson|"
+    r"wine|maroon|plum|terracotta|champagne|copper|coral|peach|olive|sand|ivory|pearl|mocha|indigo|cyan|turquoise|"
     r"desert|natural|black|white|blue|green|red|yellow|purple|violet|gray|grey|orange|beige|cream|bronze|mint|"
     r"ч[её]рн(?:ый|ая|ое|ые)|бел(?:ый|ая|ое|ые)|син(?:ий|яя|ее|ие)|голуб(?:ой|ая|ое)|"
     r"зел[её]н(?:ый|ая|ое)|красн(?:ый|ая|ое)|розов(?:ый|ая|ое)|золотист(?:ый|ая)|золот(?:ой|ая)|"
     r"серебрист(?:ый|ая)|сер(?:ый|ая|ое)|фиолетов(?:ый|ая)|титан(?:овый|овая)?|песочн(?:ый|ая)|"
     r"натуральн(?:ый|ая)|графит(?:овый)?|бежев(?:ый|ая)|оранжев(?:ый|ая)|ж[её]лт(?:ый|ая)|"
+    r"бордов(?:ый|ая|ое)|бургунди|изумрудн(?:ый|ая)|лавандов(?:ый|ая)|мятн(?:ый|ая)|кремов(?:ый|ая)|"
+    r"бирюзов(?:ый|ая)|оливков(?:ый|ая)|кораллов(?:ый|ая)|шоколадн(?:ый|ая)|персиков(?:ый|ая)|"
     r"қара|ақ|көк|жасыл|қызыл|алтын|күміс|сұр|қызғылт|күлгін|сары"
     r")\b"
 )
+
+_COLOR_TOKEN_SHAPE_RE = re.compile(
+    r"^[A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі][A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі\s\-]{1,28}$"
+)
+_COLOR_STOP_WORDS_RE = re.compile(
+    r"(?i)\b(?:"
+    r"наличи\w*|гаранти\w*|доставк\w*|рассрочк\w*|кредит\w*|скидк\w*|акци\w*|подар\w*|"
+    r"оригинал\w*|нов(?:ый|ая|ое|ые|инк\w*)|запечатан\w*|активирован\w*|витрин\w*|уцен\w*|б/у|бу|"
+    r"обмен\w*|trade[- ]?in|kaspi|halyk|каспи|халык|звонит\w*|пишит\w*|адрес\w*|"
+    r"астан\w*|алмат\w*|шымкент\w*|караганд\w*|казахстан\w*|поступлен\w*|друзья|привет|"
+    r"цен(?:а|ы|е|ой)|прайс\w*|баға\w*|sim|e[- ]?sim|сим|есим|gb|tb|гб|тб|"
+    r"коробк\w*|комплект\w*|чехол|стекл\w*|акб|батаре\w*|верси\w*|сери\w*|модел\w*|"
+    r"только|поддержк\w*|физическ\w*|заказ\w*|предзаказ\w*|оплат\w*|взнос\w*|месяц\w*|год\w*|мес|"
+    r"магазин\w*|уточняй\w*|остал\w*|штук\w*|шт|бесплатн\w*|официальн\w*|быстр\w*|"
+    r"global|глобал|eac|еас|ростест|рст|япони\w*|америк\w*|кита\w*|коре\w*|дуба\w*|оаэ|инди\w*|европ\w*|"
+    r"apple|iphone|samsung|galaxy|xiaomi|redmi|poco|ipad|macbook|airpods|watch|"
+    r"pro|max|ultra|air|mini|plus|series|edition|не|нет|без|для|при|или|под|по|на|от|до|"
+    r"қолда|бар|жаңа|жеңілдік|жеткізу|кепілдік|жарна|айына|тек|және"
+    r")\b"
+)
+_PAREN_GROUP_RE = re.compile(r"\(([^()]{2,120})\)")
 
 # Состояния товара (RU + KZ + EN)
 _COND_REFURB_RE = re.compile(r"(?i)\b(?:восстановленн\w*|refurbished|refurb|как\s+новый\s+после\s+сц|после\s+ремонта|қалпына\s+келтірілген)\b")
@@ -271,20 +329,97 @@ def _extract_storage_and_ram(text: str) -> Tuple[Optional[str], Optional[str]]:
     return None, None
 
 
+def _is_valid_color_token(token: str) -> bool:
+    """Проверяет, что токен похож на название цвета (включая незнакомые/составные), а не на рекламу или характеристики."""
+    tok = " ".join((token or "").strip(" .,:;!?-–—•·\"'").split())
+    if not tok or not _COLOR_TOKEN_SHAPE_RE.match(tok):
+        return False
+    words = tok.split()
+    if len(words) > 3:
+        return False
+    if _COLOR_STOP_WORDS_RE.search(tok):
+        return False
+    if _REGION_KIT_RE.search(tok) or _extract_sim_config(tok):
+        return False
+    if _COND_REFURB_RE.search(tok) or _COND_OPEN_BOX_RE.search(tok) or _COND_USED_RE.search(tok) or _COND_NEW_RE.search(tok):
+        return False
+    return True
+
+
+def _parse_color_group_tokens(fragment: str, *, strict_known: bool = False) -> Optional[str]:
+    """Разбирает список цветов через ',', '/', '|', ';', '•' без жёсткой привязки к словарю Apple (IG-12)."""
+    raw = (fragment or "").strip()
+    if not raw:
+        return None
+    if _COLOR_GROUP_RE.search(raw):
+        return "Все цвета"
+    # Снимаем внешние скобки и префиксы «цвет:», «в цветах:»
+    if (raw.startswith("(") and raw.endswith(")")) or (raw.startswith("[") and raw.endswith("]")):
+        raw = raw[1:-1].strip()
+    raw = re.sub(r"(?i)^(?:в\s+цветах|в\s+цвете|цвета|цвет|түстері|түстер)\s*[:\-–—]?\s*", "", raw).strip()
+    if not raw or _NON_PRODUCT_LINE_RE.search(raw) or _PROMO_INTRO_RE.search(raw):
+        return None
+    if _extract_sim_config(raw) or _REGION_KIT_RE.search(raw):
+        return None
+    if _COND_REFURB_RE.search(raw) or _COND_OPEN_BOX_RE.search(raw) or _COND_USED_RE.search(raw) or _COND_NEW_RE.search(raw):
+        return None
+
+    parts = [p.strip(" .,:;!?-–—•·\"'") for p in re.split(r"[,/|;•]+|\s+(?:и|and)\s+", raw, flags=re.I)]
+    parts = [p for p in parts if p]
+    if not parts or len(parts) > 10:
+        return None
+
+    valid: List[str] = []
+    seen = set()
+    known_hits = 0
+    for p in parts:
+        if not _is_valid_color_token(p):
+            return None
+        if _COLOR_WORDS_RE.search(p):
+            known_hits += 1
+        key = p.casefold()
+        if key not in seen:
+            seen.add(key)
+            valid.append(p)
+
+    if not valid:
+        return None
+    if strict_known and known_hits == 0:
+        return None
+    return " / ".join(valid[:8])
+
+
 def _extract_colors(text: str) -> Optional[str]:
+    if not text:
+        return None
     if _COLOR_GROUP_RE.search(text):
         return "Все цвета"
     found: List[str] = []
     seen = set()
-    for m in _COLOR_WORDS_RE.finditer(text):
+
+    # 1. Скобочные цветовые группы (например «(Silver,Glacier,Black)», «(Burgundy)», «(Cosmic Mist, Velvet Plum)»)
+    outside_text = text
+    for m_par in _PAREN_GROUP_RE.finditer(text):
+        parsed_group = _parse_color_group_tokens(m_par.group(1), strict_known=False)
+        if parsed_group and parsed_group != "Все цвета":
+            outside_text = outside_text.replace(m_par.group(0), " ")
+            for tok in parsed_group.split(" / "):
+                key = tok.casefold()
+                if key not in seen:
+                    seen.add(key)
+                    found.append(tok)
+
+    # 2. Известные названия цветов вне уже разобранных скобок
+    for m in _COLOR_WORDS_RE.finditer(outside_text):
         raw = " ".join(m.group(0).strip().split())
         key = raw.casefold()
         if key not in seen:
             seen.add(key)
             found.append(raw)
+
     if not found:
         return None
-    return " / ".join(found[:5])
+    return " / ".join(found[:8])
 
 
 def _extract_region_or_kit(text: str) -> Optional[str]:
@@ -378,22 +513,28 @@ def _strip_condition_and_sim_from_header(header: str) -> str:
     return " ".join(h.split()).strip(" :-–—•·,!")
 
 
-def _is_color_only_line(cleaned: str) -> bool:
-    """True, если строка без цены содержит только цвета/группу цветов (например, продолжение на следующей строке)."""
+def _extract_standalone_color_line(cleaned: str) -> Optional[str]:
+    """Возвращает строку цветов, если строка без цены содержит только цвета (в скобках или без, IG-12)."""
     if not cleaned or _HEADER_BRAND_OR_TYPE_RE.search(cleaned) or _SHORT_MODEL_SUBHEADER_RE.match(cleaned):
-        return False
-    if not (_COLOR_GROUP_RE.search(cleaned) or _COLOR_WORDS_RE.search(cleaned)):
-        return False
-    rem = _COLOR_GROUP_RE.sub("", cleaned)
-    rem = _COLOR_WORDS_RE.sub("", rem)
-    rem = re.sub(r"(?i)\b(?:цвета|цвет|түстер|түстері|в\s+цветах|в\s+цвете|и|and)\b", "", rem)
-    rem = re.sub(r"[\s,./;:()\-–—•·]+", "", rem)
-    return len(rem) <= 2
+        return None
+    if _COLOR_GROUP_RE.search(cleaned):
+        rem = _COLOR_GROUP_RE.sub("", cleaned)
+        rem = re.sub(r"[\s,./;:()\-–—•·]+", "", rem)
+        if len(rem) <= 2:
+            return "Все цвета"
+    # Строка целиком в скобках: «(Silver,Glacier,Black)», «(Burgundy)», «(Cosmic Mist, Velvet Plum)»
+    m_full_par = re.match(r"^\(([^()]{2,120})\)$", cleaned.strip())
+    if m_full_par:
+        return _parse_color_group_tokens(m_full_par.group(1), strict_known=False)
+    # Строка без скобок: допускаем незнакомые цвета в списке, если есть хотя бы 1 известный цвет
+    return _parse_color_group_tokens(cleaned, strict_known=True)
 
 
 def _is_sim_or_storage_subheader(cleaned: str) -> Tuple[Optional[str], Optional[str]]:
-    """Распознаёт подзаголовок только с SIM и/или памятью (например, «eSIM:», «SIM+eSIM», «256GB»)."""
-    if not cleaned or _HEADER_BRAND_OR_TYPE_RE.search(cleaned) or _SHORT_MODEL_SUBHEADER_RE.match(cleaned):
+    """Распознаёт подзаголовок SIM и/или памяти — как краткий («eSIM:», «256GB»), так и естественный (IG-11)."""
+    if not cleaned or len(cleaned) > 120:
+        return None, None
+    if _HEADER_BRAND_OR_TYPE_RE.search(cleaned) or _SHORT_MODEL_SUBHEADER_RE.match(cleaned):
         return None, None
     sim = _extract_sim_config(cleaned)
     storage, _ = _extract_storage_and_ram(cleaned)
@@ -404,9 +545,15 @@ def _is_sim_or_storage_subheader(cleaned: str) -> Tuple[Optional[str], Optional[
         rem = rx.sub("", rem)
     rem = _RAM_ROM_RE.sub("", rem)
     rem = _STORAGE_EXPLICIT_RE.sub("", rem)
-    rem = re.sub(r"(?i)\b(?:версия|модели|вариант|память|жад|только)\b", "", rem)
-    rem = re.sub(r"[\s,./;:()\-–—•·+]+", "", rem)
-    if len(rem) <= 3:
+    rem = re.sub(
+        r"(?i)\b(?:версия|версии|модели|модель|вариант|варианты|память|жад|только|тек|"
+        r"с|без|поддержкой|поддержка|физической|физическая|физ|сим|карты|карта|по|цене|цена|цены|бағасы|"
+        r"на|две|одна|физические|физикалық|қолдауымен|бар|сіз)\b",
+        "",
+        rem,
+    )
+    rem = re.sub(r"[\s,./;:()\-–—•·+!]+", "", rem)
+    if len(rem) <= 4:
         return sim, storage
     return None, None
 
@@ -490,10 +637,10 @@ class InstagramPriceParser:
                     last_item_can_take_next_color = False
                     continue
 
-                # 1. Цвета на следующей строке после товара (IG-07)
-                if _is_color_only_line(cleaned):
-                    c_val = _extract_colors(cleaned)
-                    if last_item_can_take_next_color and items and not items[-1].color and c_val:
+                # 1. Цвета на следующей строке после товара (IG-07 / IG-12)
+                c_val = _extract_standalone_color_line(cleaned)
+                if c_val:
+                    if last_item_can_take_next_color and items and not items[-1].color:
                         prev = items[-1]
                         prev.color = c_val
                         prev.title = _compose_title(
