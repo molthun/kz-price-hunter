@@ -412,9 +412,12 @@
       </div>
       <details id="instagramManagerBox" style="margin:10px 0 14px; padding:10px 12px; border:1px solid var(--border, #e2e8f0); border-radius:10px;" ontoggle="if(this.open) loadInstagramSourcesAdmin()">
         <summary style="cursor:pointer; font-weight:700; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-          <span>📸 Instagram-источники и предпросмотр прайсов (v6.99.0)</span>
+          <span>📸 Instagram-источники и предпросмотр прайсов (v6.99.1)</span>
           <span id="igTokenBadge" style="margin-left:auto; font-size:0.8em; font-weight:600; color:var(--muted, #64748b);"></span>
         </summary>
+        <div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.35); font-size:0.82em; line-height:1.45;">
+          <strong>Статус автосбора (IG-10):</strong> автоматическое чтение сторонних профилей Instagram без официального токена Meta Graph API (<code>INSTAGRAM_ACCESS_TOKEN</code> + <code>INSTAGRAM_OWN_BUSINESS_ID</code>) <strong>не выполняется</strong> (Фаза 2, после Meta App Review). В Фазе 1 доступен предпросмотр и разбор многострочных прайсов, импорт в <code>/partner</code> и через <code>/прайс</code> в Telegram-боте.
+        </div>
         <div style="margin-top:10px; display:grid; gap:10px;">
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <input id="igCheckHandleInput" type="text" placeholder="@mobilnik_astana или URL профиля" style="flex:1; min-width:220px; padding:7px 10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit;">
@@ -3761,7 +3764,7 @@
       if (badgeEl) {
         badgeEl.textContent = (data.token_configured && data.own_business_id_configured)
           ? 'Graph API настроен'
-          : 'Токен Graph API не задан (ручной режим)';
+          : 'Автосбор выключен (нет токена Graph API · Фаза 1: ручной/гибридный режим)';
       }
       const items = data.sources || [];
       if (!items.length) { listEl.textContent = 'Instagram-источников пока нет.'; return; }

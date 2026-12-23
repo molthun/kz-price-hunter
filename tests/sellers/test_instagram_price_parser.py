@@ -132,6 +132,122 @@ iPhone 13 128GB восстановленный — 210 000 тг
         self.assertEqual(items[0].price, 540000.0)
         self.assertEqual(items[0].source_kind, "ai_fallback")
 
+    def test_ig07_promo_intro_short_subheaders_sim_and_next_line_colors(self):
+        caption = """
+Друзья, поступление iPhone 18 серии в наличии!
+
+18 Pro
+eSIM:
+256GB — 790 000 тг
+(Desert / Black / White)
+512GB — 910 000 тг
+Цвета: чёрный, серебристый
+
+18 Pro Max
+SIM+eSIM:
+256GB — 910 000 тг
+Deep Blue / Cosmic Orange
+512GB — 1 140 000 тг
+1TB — 1 140 000 тг (eSIM)
+"""
+        items = InstagramPriceParser.parse(caption, default_city="Астана")
+        self.assertEqual(len(items), 5)
+
+        # Ни одно название не содержит рекламного вступления «Друзья, поступление...»
+        for it in items:
+            self.assertNotIn("Друзья", it.title)
+            self.assertNotIn("поступление", it.title.lower())
+            self.assertNotIn("серии", it.title.lower())
+
+        # 18 Pro vs 18 Pro Max чётко разделены, цвета с новой строки привязаны, SIM унаследован
+        self.assertTrue(items[0].title.startswith("iPhone 18 Pro 256GB"))
+        self.assertEqual(items[0].sim_config, "eSIM")
+        self.assertEqual(items[0].color, "Desert / Black / White")
+
+        self.assertTrue(items[1].title.startswith("iPhone 18 Pro 512GB"))
+        self.assertEqual(items[1].price, 910000.0)
+        self.assertEqual(items[1].color, "чёрный / серебристый")
+
+        # Одинаковая цена 910 000 ₸ для другой модели (18 Pro Max 256GB) НЕ потерялась!
+        self.assertTrue(items[2].title.startswith("iPhone 18 Pro Max 256GB"))
+        self.assertEqual(items[2].sim_config, "SIM+eSIM")
+        self.assertEqual(items[2].price, 910000.0)
+        self.assertEqual(items[2].color, "Deep Blue / Cosmic Orange")
+
+        # Одинаковая цена 1 140 000 ₸ для 512GB (SIM+eSIM) и 1TB (eSIM) — обе сохранены!
+        self.assertEqual(items[3].storage, "512GB")
+        self.assertEqual(items[3].price, 1140000.0)
+        self.assertEqual(items[4].storage, "1TB")
+        self.assertEqual(items[4].sim_config, "eSIM")
+        self.assertEqual(items[4].price, 1140000.0)
+
+    def test_ig08_32_line_control_price_list_preserves_all_32_items(self):
+        """IG-08: 32 ценовые строки с повторяющимися ценами 910 000 и 1 140 000 для разных конфигураций."""
+        blocks = [
+            "Друзья, поступление iPhone 18 серии! Астана",
+            "18 Pro",
+            "eSIM:",
+            "256GB Black — 780 000 тг",
+            "256GB White — 785 000 тг",
+            "256GB Desert — 790 000 тг",
+            "256GB Natural — 790 000 тг",
+            "512GB Black — 910 000 тг",
+            "512GB White — 910 000 тг",
+            "512GB Desert — 915 000 тг",
+            "1TB Black — 1 140 000 тг",
+            "SIM+eSIM:",
+            "256GB Black — 810 000 тг",
+            "256GB White — 815 000 тг",
+            "256GB Desert — 820 000 тг",
+            "256GB Natural — 820 000 тг",
+            "512GB Black — 940 000 тг",
+            "512GB White — 945 000 тг",
+            "512GB Desert — 950 000 тг",
+            "1TB Black — 1 170 000 тг",
+            "18 Pro Max",
+            "eSIM:",
+            "256GB Black — 910 000 тг",
+            "256GB White — 910 000 тг",
+            "256GB Desert — 915 000 тг",
+            "256GB Natural — 920 000 тг",
+            "512GB Black — 1 140 000 тг",
+            "512GB White — 1 140 000 тг",
+            "512GB Desert — 1 145 000 тг",
+            "1TB Black — 1 350 000 тг",
+            "SIM+eSIM:",
+            "256GB Black — 940 000 тг",
+            "256GB White — 945 000 тг",
+            "256GB Desert — 950 000 тг",
+            "256GB Natural — 950 000 тг",
+            "512GB Black — 1 170 000 тг",
+            "512GB White — 1 175 000 тг",
+            "512GB Desert — 1 180 000 тг",
+            "1TB Black — 1 390 000 тг",
+        ]
+        items = InstagramPriceParser.parse("\n".join(blocks))
+        self.assertEqual(len(items), 32)
+        pro_count = sum(1 for i in items if i.title.startswith("iPhone 18 Pro ") and not i.title.startswith("iPhone 18 Pro Max"))
+        promax_count = sum(1 for i in items if i.title.startswith("iPhone 18 Pro Max "))
+        self.assertEqual(pro_count, 16)
+        self.assertEqual(promax_count, 16)
+        self.assertEqual(sum(1 for i in items if i.price == 910000.0), 4)
+        self.assertEqual(sum(1 for i in items if i.price == 1140000.0), 3)
+
+    def test_ig09_rejects_down_payment_installment_and_monthly_payments(self):
+        caption = """
+iPhone 18 Pro 256GB
+Рассрочка 32 000 тг в месяц
+Первый взнос 100 000 тг
+Первоначальный взнос 150 000 тг
+Ежемесячный платёж 45 000 тг
+Кредитный платеж 38 000 тг / мес
+Предоплата 50 000 тг
+Алғашқы жарна 80 000 тг
+Айына 29 000 теңге
+"""
+        items = InstagramPriceParser.parse(caption)
+        self.assertEqual(items, [])
+
 
 class TestInstagramBusinessDiscoveryAndHonestFreshness(unittest.TestCase):
     def test_business_discovery_fetch_carousel_and_check_access(self):

@@ -1,21 +1,17 @@
-"""Универсальный парсер многострочных прайс-листов из публикаций Instagram (IG-02, v6.99.0).
+"""Универсальный парсер многострочных прайс-листов из публикаций Instagram (IG-02, IG-07..IG-09, v6.99.1).
 
 Назначение:
 - Разбирает реальные многострочные прайсы магазинов Казахстана (русский и казахский языки),
   включая несколько товарных блоков в одной публикации с наследованием модели из заголовка.
-- Извлекает и нормализует:
-  - модель / заголовок блока;
-  - объём памяти (64GB..2TB, RAM/ROM 12/256GB);
-  - цвета и группы цветов (Black / White / Desert, «все цвета», «барлық түстер»);
-  - конфигурацию SIM (eSIM, SIM+eSIM, 2 SIM / Dual SIM);
-  - регион / комплектацию (LL/A, KH/A, HK, JP, Global, ЕАС, с коробкой / без коробки);
-  - состояние (NEW, USED, OPEN_BOX, REFURBISHED);
-  - цену и старую цену в KZT (пробелы, точки, суффикс «к/k», валюты ₸/тг/тенге/теңге,
-    а также «голые» цены после тире в строках прайс-блока).
-- Исключает ложные цены (телефоны +7/8..., годы 2020–2029, память 128/256/512, адреса, артикулы).
-- Предоставляет детерминированный `compute_post_content_hash()` для обнаружения правок поста
-  и опциональный fallback на локальный ИИ с жёсткой проверкой, что каждая цена подтверждена
-  числом из исходного текста (анти-галлюцинация).
+- Поддерживает короткие подзаголовки моделей (`18 Pro`, `18 Pro Max`, `17 Pro`, `S25 Ultra`)
+  с наследованием бренда/семейства (`iPhone`, `Samsung Galaxy`), исключает рекламные вступления
+  («Друзья, поступление iPhone 18 серии…») из названия товара.
+- Наследует тип SIM (`eSIM`, `SIM+eSIM`, `2 SIM`), память и цвета (включая цвета на следующей
+  строке после цены или в подзаголовке).
+- Различает разные модели, объёмы памяти, типы SIM и цвета при дедупликации (не схлопывает
+  разные конфигурации с одинаковой ценой).
+- Исключает ложные цены: первый/первоначальный взнос, ежемесячный платёж, рассрочку, кредит,
+  предоплату, телефоны, годы, проценты АКБ и объём памяти.
 """
 
 from __future__ import annotations
@@ -23,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from domain.models import Availability, Condition
@@ -51,11 +47,13 @@ class InstagramPriceItem:
     source_kind: str = "rules"  # "rules" | "ai_fallback"
 
     def variant_key(self) -> str:
-        """Стабильный ключ комплектации, чтобы разные SIM/память/цвета не смешивались."""
+        """Стабильный ключ комплектации: различает модель, память, SIM, цвет, регион и состояние."""
         parts = [
-            re.sub(r"[^a-zа-яё0-9]+", "_", self.title.lower()).strip("_")[:64],
+            re.sub(r"[^a-zа-яё0-9]+", "_", self.title.lower()).strip("_")[:96],
+            (self.ram or "").lower(),
             (self.storage or "").lower(),
             (self.sim_config or "").lower(),
+            re.sub(r"[^a-zа-яё0-9]+", "_", (self.color or "").lower()).strip("_"),
             (self.region_or_kit or "").lower(),
             (self.condition or Condition.NEW).lower(),
         ]
@@ -79,17 +77,42 @@ _PHONE_RE = re.compile(r"(?:\+?7|8)[\s\-()]*7\d{2}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\
 _URL_RE = re.compile(r"https?://\S+|www\.\S+", re.I)
 _HANDLE_OR_TAG_RE = re.compile(r"(?:^|\s)[@#][a-zа-яё0-9._-]+", re.I)
 
-# Строки контактов, адресов, доставки, рассрочки (не являются заголовками моделей или товарами)
+# IG-09: Контакты, адреса, доставка, рассрочка, первый взнос, ежемесячный платёж (RU + KZ)
 _NON_PRODUCT_LINE_RE = re.compile(
     r"(?i)(?:whatsapp|ватсап|вацап|direct|директ|инстаграм|instagram|telegram|телеграм|"
     r"адрес|мекен[- ]?жай|ул\.|улица|проспект|пр\.|көшесі|тд\b|трц\b|этаж|бутик|офис|"
     r"доставка|жеткізу|самовывоз|график\s+работы|режим\s+работы|жұмыс\s+уақыты|"
-    r"рассрочка|бөліп\s+төлеу|кредит|kaspi\s*(?:red|gold|qr|pay|0-0-12|0-0-24)|"
+    r"рассрочк\w*|бөліп\s+төлеу|кредит\w*|kaspi\s*(?:red|gold|qr|pay|0-0-12|0-0-24)|"
+    r"перв(?:ый|оначальн\w*)\s+взнос|алғашқы\s+жарна|бастапқы\s+жарна|"
+    r"предоплат\w*|аванс\b|залог\b|депозит\b|переплат\w*|доплат\w*|"
+    r"ежемесячн\w*|в\s+месяц\b|/\s*мес\.?\b|айына\b|ай\s+сайын\b|"
+    r"кредитн\w*\s+плат[её]ж|плат[её]ж\s+в\s+месяц|ай\s+сайынғы\s+төлем|"
     r"гарантия|кепілдік|звоните|пишите|хабарласыңыз|тапсырыс|заказ\s+в|"
     r"подписывайтесь|тіркеліңіз|обмен\s+и\s+возврат|trade[- ]?in)"
 )
 
-# Строки-заголовки модели (без цены, содержат узнаваемый бренд/линейку или тип устройства)
+# Рекламные вступления («Друзья, поступление iPhone 18 серии», «Обновлённый прайс на …»)
+_PROMO_INTRO_RE = re.compile(
+    r"(?i)(?:\bдрузья\b|\bпривет\b|\bдобр(?:ый|ого)\s+дн|\bпоступлени[ея]\b|\bновинк[аи]\b|"
+    r"\bвстречайте\b|\bактуальн(?:ый|ые)\s+(?:прайс|цены)\b|\bсерии\b|\bлинейк[аи]\b|"
+    r"\bу\s+нас\s+в\s+наличии\b|\bсалем\b|\bсәлем\b|\bдостар\b|\bжаңа\s+түсім\b)"
+)
+
+# Бренды / семейства устройств
+_BRAND_FAMILY_PATTERNS: Tuple[Tuple[re.Pattern, str], ...] = (
+    (re.compile(r"(?i)\b(?:iphone|айфон)\b"), "iPhone"),
+    (re.compile(r"(?i)\b(?:ipad|айпад)\b"), "iPad"),
+    (re.compile(r"(?i)\b(?:macbook|макбук)\b"), "MacBook"),
+    (re.compile(r"(?i)\b(?:apple\s*watch)\b"), "Apple Watch"),
+    (re.compile(r"(?i)\b(?:airpods)\b"), "AirPods"),
+    (re.compile(r"(?i)\b(?:samsung\s+galaxy|galaxy)\b"), "Samsung Galaxy"),
+    (re.compile(r"(?i)\b(?:xiaomi|redmi|poco)\b"), "Xiaomi"),
+    (re.compile(r"(?i)\b(?:google\s+pixel|pixel)\b"), "Google Pixel"),
+    (re.compile(r"(?i)\b(?:playstation|ps\s*5|ps\s*4)\b"), "PlayStation"),
+    (re.compile(r"(?i)\b(?:dyson|дайсон)\b"), "Dyson"),
+)
+
+# Полные заголовки модели (содержат бренд/линейку)
 _HEADER_BRAND_OR_TYPE_RE = re.compile(
     r"(?i)\b(?:"
     r"iphone|айфон|ipad|айпад|macbook|макбук|airpods|apple\s*watch|imac|mac\s*mini|"
@@ -102,7 +125,21 @@ _HEADER_BRAND_OR_TYPE_RE = re.compile(
     r")\b"
 )
 
-# Память: 12/256GB, 8/256, 256GB, 512 гб, 1TB, 2 ТБ, 256 (в контексте смартфона/ноутбука)
+# IG-07: Короткие подзаголовки моделей без повтора бренда («18 Pro», «18 Pro Max», «17 Air», «S25 Ultra», «Pro Max»)
+_SHORT_MODEL_SUBHEADER_RE = re.compile(
+    r"^(?:"
+    r"(?:1[1-9]|20)\s*(?:pro\s*max|pro|plus|mini|air|ultra|e)?|"
+    r"(?:pro\s*max|pro|air|plus|mini|ultra)|"
+    r"s2[1-9]\s*(?:ultra|plus|\+|fe)?|"
+    r"z\s*(?:fold|flip)\s*\d+|"
+    r"tab\s*[as]\d+(?:\s*(?:ultra|plus|fe))?|"
+    r"note\s*\d+(?:\s*(?:pro\s*\+|pro\s*plus|pro|s))?|"
+    r"watch\s*(?:ultra\s*\d*|series\s*\d+|se\s*\d*)"
+    r")(?:\s*\([^)]*\))?$",
+    re.I,
+)
+
+# Память: 12/256GB, 8/256, 256GB, 512 гб, 1TB, 2 ТБ, 256 (в начале строки)
 _RAM_ROM_RE = re.compile(r"\b(4|6|8|12|16|18|24|32|36|48|64)\s*/\s*(64|128|256|512|1024|2048)\s*(?:gb|гб|tb|тб)?\b", re.I)
 _STORAGE_EXPLICIT_RE = re.compile(r"\b(32|64|128|256|512)\s*(?:gb|гб)\b|\b([124])\s*(?:tb|тб)\b", re.I)
 _STORAGE_BARE_START_RE = re.compile(r"^(?:[-•*▪️▫️🔹🔸✅⚡🔥📱💻⌚🎧\s]*)(64|128|256|512|1024)(?=\s*(?:gb|гб|\b))", re.I)
@@ -132,7 +169,7 @@ _COLOR_WORDS_RE = re.compile(
     r"desert\s+titanium|natural\s+titanium|black\s+titanium|white\s+titanium|blue\s+titanium|"
     r"titanium\s+(?:black|gray|grey|silver|blue|white|violet|yellow|jade|pink|gold)|"
     r"space\s+(?:gray|grey|black)|midnight|starlight|ultramarine|teal|pink|silver|gold|graphite|sierra\s+blue|"
-    r"alpine\s+green|deep\s+purple|sky\s+blue|cosmic\s+orange|sage|lavender|mist\s+blue|"
+    r"alpine\s+green|deep\s+purple|sky\s+blue|cosmic\s+orange|sage|lavender|mist\s+blue|deep\s+blue|"
     r"desert|natural|black|white|blue|green|red|yellow|purple|violet|gray|grey|orange|beige|cream|bronze|mint|"
     r"ч[её]рн(?:ый|ая|ое|ые)|бел(?:ый|ая|ое|ые)|син(?:ий|яя|ее|ие)|голуб(?:ой|ая|ое)|"
     r"зел[её]н(?:ый|ая|ое)|красн(?:ый|ая|ое)|розов(?:ый|ая|ое)|золотист(?:ый|ая)|золот(?:ой|ая)|"
@@ -158,12 +195,11 @@ _DISCOUNT_MARKER_RE = re.compile(r"(?:→|->|—>|вместо|было|стал
 _NUM_RUN_RE = re.compile(r"(?<!\d)(\d{1,3}(?:[ \u00a0.]\d{3})+|\d{4,8})(?!\d)")
 _K_PRICE_RE = re.compile(r"(?<!\d)(\d{1,4}(?:[.,]\d)?)[ \u00a0]*[кk](?![a-zа-яё0-9])", re.I)
 
-# Эмодзи / маркеры списка в начале строки (не трогаем числа памяти «256GB», «12/256GB», «1TB»)
+# Эмодзи / маркеры списка в начале строки (не трогаем числа памяти «256GB», «12/256GB», «1TB» и «18 Pro»)
 _LEADING_BULLET_RE = re.compile(
     r"^(?:\s*(?:\d{1,2}[.)]\s+|[\-–—•*·▪▫◦●○◆◇▸▹►▶✔✅☑🔥⚡💥💎📱💻⌚🎧🎮📷🖥📺✨⭐️🌟📍🔴🟢🔵🟡🟠🟣⚫️⚪️]+\s*))+"
 )
 
-# Диапазон допустимых цен в тенге для товарного каталога (защита от 128, 256, 2025, телефонов)
 MIN_VALID_PRICE_KZT = 1_500.0
 MAX_VALID_PRICE_KZT = 50_000_000.0
 
@@ -174,7 +210,6 @@ def _mask_non_prices(line: str) -> str:
     out = _URL_RE.sub(lambda m: "X" * len(m.group(0)), out)
     out = _RAM_ROM_RE.sub(lambda m: "X" * len(m.group(0)), out)
     out = _STORAGE_EXPLICIT_RE.sub(lambda m: "X" * len(m.group(0)), out)
-    # Маскируем годы (2020..2029) и модельные коды с цифрами (A2681, S25, 16 Pro)
     out = re.sub(r"\b202\d\b", lambda m: "X" * len(m.group(0)), out)
     out = re.sub(r"\b\d{1,3}\s*%", lambda m: "X" * len(m.group(0)), out)
     return out
@@ -198,6 +233,13 @@ def _detect_city(text: str, default: str = "Все") -> str:
         if re.search(r"\b" + re.escape(variant) + r"\b", low):
             return canonical
     return default
+
+
+def _detect_brand_family(text: str) -> Optional[str]:
+    for rx, family in _BRAND_FAMILY_PATTERNS:
+        if rx.search(text):
+            return family
+    return None
 
 
 def _extract_sim_config(text: str) -> Optional[str]:
@@ -270,8 +312,6 @@ def _extract_prices_from_line(line: str, in_price_block: bool = False) -> List[T
         has_kw = bool(_PRICE_KW_BEFORE_RE.search(before))
         has_dash = bool(_DASH_BEFORE_RE.search(before))
         has_separator = (" " in raw or "\u00a0" in raw or "." in raw)
-        # Разрешаем «голую» цену без валюты только если она стоит после тире/двоеточия
-        # и либо имеет разделитель тысяч («645 000», «645.000»), либо мы внутри прайс-блока и число >= 10 000
         raw_digits = re.sub(r"[ \u00a0.]", "", raw)
         try:
             val = float(raw_digits)
@@ -279,7 +319,6 @@ def _extract_prices_from_line(line: str, in_price_block: bool = False) -> List[T
             continue
         if not (MIN_VALID_PRICE_KZT <= val <= MAX_VALID_PRICE_KZT):
             continue
-        # Защита от модельных чисел вроде 4060 / 4090 / 7800 без валюты и без разделителя
         if not has_currency and not has_kw:
             if not (has_dash and (has_separator or (in_price_block and val >= 10_000 and val % 100 == 0))):
                 continue
@@ -293,7 +332,6 @@ def _extract_prices_from_line(line: str, in_price_block: bool = False) -> List[T
         if MIN_VALID_PRICE_KZT <= val <= MAX_VALID_PRICE_KZT:
             entries.append((val, m.start(1), m.end()))
 
-    # Если строка содержит маркер скидки («было X → стало Y»), допускаем пару чисел с разделителями
     if len(entries) < 2 and _DISCOUNT_MARKER_RE.search(masked):
         pair_entries: List[Tuple[float, int, int]] = []
         for m in _NUM_RUN_RE.finditer(masked):
@@ -320,32 +358,86 @@ def _clean_header_text(line: str) -> str:
     text = _URL_RE.sub("", line)
     text = _HANDLE_OR_TAG_RE.sub("", text)
     text = _LEADING_BULLET_RE.sub("", text)
-    # Убираем служебные слова в скобках в конце заголовка (но состояние/SIM прочитаем отдельно)
     text = re.sub(r"[:\-–—•·\s]+$", "", text).strip()
-    # Убираем декоративные эмодзи в конце строки
     text = re.sub(r"[\s🔥⚡💥💎📱💻⌚🎧🎮📷🖥📺✨⭐️🌟📍✅☑️👇⬇️]+$", "", text).strip()
     return " ".join(text.split())
 
 
-def _is_model_header_line(line: str) -> bool:
-    """True, если строка без цены является заголовком блока модели («🔥 iPhone 16 Pro Max»)."""
-    if not line or len(line) > 110:
-        return False
-    if line.startswith("#") or _NON_PRODUCT_LINE_RE.search(line):
-        return False
-    if _PHONE_RE.search(line) or _URL_RE.search(line):
-        return False
-    cleaned = _clean_header_text(line)
-    if len(cleaned) < 3:
-        return False
-    return bool(_HEADER_BRAND_OR_TYPE_RE.search(cleaned))
-
-
 def _strip_condition_and_sim_from_header(header: str) -> str:
-    """Оставляет чистое имя модели из заголовка блока без «(новые, запечатанные)»."""
-    h = re.sub(r"\([^)]*(?:нов|запечат|б/у|бу|витрин|уценк|гарант|наличи|жаңа)[^)]*\)", "", header, flags=re.I)
-    h = re.sub(r"\b(?:в\s+наличии|қолда\s+бар|прайс[- ]?лист|прайс|актуальные\s+цены|цены\s+на|бағалар)\b", "", h, flags=re.I)
-    return " ".join(h.split()).strip(" :-–—•·,")
+    """Оставляет чистое имя модели из заголовка блока без служебных слов и рекламных вставок."""
+    h = re.sub(r"\([^)]*(?:нов|запечат|б/у|бу|витрин|уценк|гарант|наличи|жаңа|sim|esim|сим)[^)]*\)", "", header, flags=re.I)
+    for rx, _lbl in _SIM_PATTERNS:
+        h = rx.sub("", h)
+    h = re.sub(
+        r"\b(?:в\s+наличии|қолда\s+бар|прайс[- ]?лист|прайс|актуальные\s+цены|цены\s+на|бағалар|"
+        r"друзья|привет|поступление|новинки|новинка|встречайте|серии|серия|линейка|линейки)\b",
+        "",
+        h,
+        flags=re.I,
+    )
+    return " ".join(h.split()).strip(" :-–—•·,!")
+
+
+def _is_color_only_line(cleaned: str) -> bool:
+    """True, если строка без цены содержит только цвета/группу цветов (например, продолжение на следующей строке)."""
+    if not cleaned or _HEADER_BRAND_OR_TYPE_RE.search(cleaned) or _SHORT_MODEL_SUBHEADER_RE.match(cleaned):
+        return False
+    if not (_COLOR_GROUP_RE.search(cleaned) or _COLOR_WORDS_RE.search(cleaned)):
+        return False
+    rem = _COLOR_GROUP_RE.sub("", cleaned)
+    rem = _COLOR_WORDS_RE.sub("", rem)
+    rem = re.sub(r"(?i)\b(?:цвета|цвет|түстер|түстері|в\s+цветах|в\s+цвете|и|and)\b", "", rem)
+    rem = re.sub(r"[\s,./;:()\-–—•·]+", "", rem)
+    return len(rem) <= 2
+
+
+def _is_sim_or_storage_subheader(cleaned: str) -> Tuple[Optional[str], Optional[str]]:
+    """Распознаёт подзаголовок только с SIM и/или памятью (например, «eSIM:», «SIM+eSIM», «256GB»)."""
+    if not cleaned or _HEADER_BRAND_OR_TYPE_RE.search(cleaned) or _SHORT_MODEL_SUBHEADER_RE.match(cleaned):
+        return None, None
+    sim = _extract_sim_config(cleaned)
+    storage, _ = _extract_storage_and_ram(cleaned)
+    if not sim and not storage:
+        return None, None
+    rem = cleaned
+    for rx, _lbl in _SIM_PATTERNS:
+        rem = rx.sub("", rem)
+    rem = _RAM_ROM_RE.sub("", rem)
+    rem = _STORAGE_EXPLICIT_RE.sub("", rem)
+    rem = re.sub(r"(?i)\b(?:версия|модели|вариант|память|жад|только)\b", "", rem)
+    rem = re.sub(r"[\s,./;:()\-–—•·+]+", "", rem)
+    if len(rem) <= 3:
+        return sim, storage
+    return None, None
+
+
+def _compose_title(
+    base_model: str,
+    *,
+    ram: Optional[str],
+    storage: Optional[str],
+    sim_cfg: Optional[str],
+    color: Optional[str],
+    region_kit: Optional[str],
+    fallback_left: str = "",
+) -> str:
+    parts: List[str] = [base_model] if base_model else []
+    base_low = base_model.lower()
+    if ram and storage:
+        mem = f"{ram}/{storage}"
+        if mem.lower() not in base_low:
+            parts.append(mem)
+    elif storage and storage.lower() not in base_low:
+        parts.append(storage)
+    if sim_cfg and sim_cfg.lower() not in base_low:
+        parts.append(sim_cfg)
+    if color and color.lower() not in base_low:
+        parts.append(color)
+    if region_kit and region_kit.lower() not in base_low:
+        parts.append(region_kit)
+    if len(parts) <= 1 and fallback_left and fallback_left.lower() not in base_low:
+        parts.append(fallback_left)
+    return " ".join(" ".join(parts).split()).strip()
 
 
 class InstagramPriceParser:
@@ -366,32 +458,104 @@ class InstagramPriceParser:
         post_city = _detect_city(text, default=default_city)
         post_condition = _detect_condition(text, default=default_condition)
 
+        current_brand_family: Optional[str] = None
         current_header = ""
         current_header_cond = post_condition
         current_header_sim: Optional[str] = None
+        current_header_storage: Optional[str] = None
+        current_header_color: Optional[str] = None
         current_header_region: Optional[str] = None
         items: List[InstagramPriceItem] = []
+        last_item_can_take_next_color = False
 
         for raw_line in raw_lines:
             if not raw_line:
+                last_item_can_take_next_color = False
                 continue
             if raw_line.startswith("#") or _NON_PRODUCT_LINE_RE.search(raw_line):
-                # Служебный блок контактов/доставки завершает текущий модельный блок
+                last_item_can_take_next_color = False
                 if _PHONE_RE.search(raw_line):
                     current_header = ""
+                    current_header_sim = None
+                    current_header_storage = None
+                    current_header_color = None
                 continue
 
-            prices = _extract_prices_from_line(raw_line, in_price_block=bool(current_header))
+            prices = _extract_prices_from_line(
+                raw_line, in_price_block=bool(current_header or current_brand_family)
+            )
             if not prices:
-                if _is_model_header_line(raw_line):
-                    raw_hdr = _clean_header_text(raw_line)
-                    current_header = _strip_condition_and_sim_from_header(raw_hdr)
-                    current_header_cond = _detect_condition(raw_hdr, default=post_condition)
-                    current_header_sim = _extract_sim_config(raw_hdr)
-                    current_header_region = _extract_region_or_kit(raw_hdr)
+                cleaned = _clean_header_text(raw_line)
+                if not cleaned or _PHONE_RE.search(raw_line) or _URL_RE.search(raw_line):
+                    last_item_can_take_next_color = False
+                    continue
+
+                # 1. Цвета на следующей строке после товара (IG-07)
+                if _is_color_only_line(cleaned):
+                    c_val = _extract_colors(cleaned)
+                    if last_item_can_take_next_color and items and not items[-1].color and c_val:
+                        prev = items[-1]
+                        prev.color = c_val
+                        prev.title = _compose_title(
+                            prev.title,
+                            ram=None, storage=None, sim_cfg=None,
+                            color=c_val, region_kit=None,
+                        )
+                        last_item_can_take_next_color = False
+                    else:
+                        current_header_color = c_val
+                        last_item_can_take_next_color = False
+                    continue
+
+                last_item_can_take_next_color = False
+
+                # 2. Подзаголовок только SIM / память («eSIM:», «SIM+eSIM», «256GB:»)
+                sub_sim, sub_storage = _is_sim_or_storage_subheader(cleaned)
+                if sub_sim or sub_storage:
+                    if sub_sim:
+                        current_header_sim = sub_sim
+                    if sub_storage:
+                        current_header_storage = sub_storage
+                    continue
+
+                # 3. Рекламное вступление («Друзья, поступление iPhone 18 серии»):
+                # запоминаем только бренд/семейство, но НЕ делаем его заголовком модели!
+                if _PROMO_INTRO_RE.search(cleaned):
+                    fam = _detect_brand_family(cleaned)
+                    if fam:
+                        current_brand_family = fam
+                    continue
+
+                # 4. Короткий подзаголовок модели («18 Pro», «18 Pro Max», «S25 Ultra»)
+                stripped_hdr = _strip_condition_and_sim_from_header(cleaned)
+                if _SHORT_MODEL_SUBHEADER_RE.match(stripped_hdr):
+                    fam = current_brand_family
+                    if not fam and re.match(r"^(?:1[1-9]|20)\b", stripped_hdr):
+                        fam = "iPhone"
+                    elif not fam and re.match(r"^(?:s2\d|z\s*(?:fold|flip)|tab\s*[as]\d+)", stripped_hdr, re.I):
+                        fam = "Samsung Galaxy"
+                    current_header = f"{fam} {stripped_hdr}".strip() if fam else stripped_hdr
+                    current_header_cond = _detect_condition(cleaned, default=post_condition)
+                    current_header_sim = _extract_sim_config(cleaned)
+                    current_header_storage, _ = _extract_storage_and_ram(cleaned)
+                    current_header_color = _extract_colors(cleaned)
+                    current_header_region = _extract_region_or_kit(cleaned)
+                    continue
+
+                # 5. Полный заголовок модели («🔥 iPhone 16 Pro Max (новые)», «📱 Samsung Galaxy S25 Ultra»)
+                if len(cleaned) <= 110 and _HEADER_BRAND_OR_TYPE_RE.search(cleaned):
+                    fam = _detect_brand_family(cleaned)
+                    if fam:
+                        current_brand_family = fam
+                    current_header = stripped_hdr
+                    current_header_cond = _detect_condition(cleaned, default=post_condition)
+                    current_header_sim = _extract_sim_config(cleaned)
+                    current_header_storage, _ = _extract_storage_and_ram(cleaned)
+                    current_header_color = _extract_colors(cleaned)
+                    current_header_region = _extract_region_or_kit(cleaned)
                 continue
 
-            # Извлекаем цену и старую цену (без ложных скидок: old_price строго > price)
+            # === Строка с ценой ===
             if len(prices) >= 2:
                 first_p, last_p = prices[0][0], prices[-1][0]
                 if first_p > last_p and _DISCOUNT_MARKER_RE.search(raw_line):
@@ -401,7 +565,6 @@ class InstagramPriceParser:
             else:
                 price, old_price = prices[0][0], None
 
-            # Левая часть строки до первой цены
             left = raw_line[:prices[0][1]].strip()
             left = re.sub(
                 r"(?:цена|стоимость|бағасы|баға|было|стало|старая\s+цена|новая\s+цена|от)\s*[:\-–—]*\s*$",
@@ -410,48 +573,72 @@ class InstagramPriceParser:
                 flags=re.I,
             ).strip()
             left = _LEADING_BULLET_RE.sub("", left).strip(" :-–—•*·,")
-            # Убираем хвостовые эмодзи
             left = re.sub(r"[\s🔥⚡💥💎📱💻⌚🎧🎮📷🖥📺✨⭐️🌟📍✅☑️]+$", "", left).strip()
 
+            right = raw_line[prices[-1][2]:].strip()
             storage, ram = _extract_storage_and_ram(left)
-            sim_cfg = _extract_sim_config(left) or current_header_sim
-            region_kit = _extract_region_or_kit(left) or current_header_region
-            color = _extract_colors(left)
-            line_cond = _detect_condition(left, default=current_header_cond)
-            line_city = _detect_city(left, default=post_city)
+            if not storage:
+                r_storage, r_ram = _extract_storage_and_ram(right)
+                storage = r_storage or current_header_storage
+                if not ram and r_ram:
+                    ram = r_ram
+            sim_cfg = _extract_sim_config(left) or _extract_sim_config(right) or current_header_sim
+            region_kit = _extract_region_or_kit(left) or _extract_region_or_kit(right) or current_header_region
+            color = _extract_colors(left) or _extract_colors(right) or current_header_color
+            line_cond = _detect_condition(left, default=_detect_condition(right, default=current_header_cond))
+            line_city = _detect_city(left, default=_detect_city(right, default=post_city))
 
-            # Определяем, содержит ли сама строка название модели или наследует заголовок блока
             has_own_model = bool(_HEADER_BRAND_OR_TYPE_RE.search(left))
+            short_model_match = None
+            if current_brand_family == "iPhone":
+                short_model_match = re.match(
+                    r"^((?:1[1-9]|20)\s*(?:pro\s*max|pro|plus|mini|air|ultra|e)?)(?!\s*(?:/|gb|гб|tb|тб))\b",
+                    left,
+                    re.I,
+                )
             if has_own_model:
-                full_title = left
+                fam = _detect_brand_family(left)
+                if fam:
+                    current_brand_family = fam
+                full_title = _compose_title(
+                    left, ram=None, storage=None,
+                    sim_cfg=(sim_cfg if sim_cfg and sim_cfg.lower() not in left.lower() else None),
+                    color=(color if color and color.lower() not in left.lower() else None),
+                    region_kit=None,
+                )
                 used_header = ""
+            elif short_model_match and current_brand_family:
+                # Строка вида «18 Pro Max 256GB (eSIM) — 910 000 тг» внутри блока бренда
+                sub_model = f"{current_brand_family} {short_model_match.group(1).strip()}"
+                full_title = _compose_title(
+                    sub_model,
+                    ram=ram,
+                    storage=storage,
+                    sim_cfg=sim_cfg,
+                    color=color,
+                    region_kit=region_kit,
+                )
+                used_header = sub_model
             elif current_header:
-                # Наследуем модель из заголовка блока + уточнения этой строки (память, SIM, цвет)
-                suffix_parts: List[str] = []
-                if ram and storage:
-                    suffix_parts.append(f"{ram}/{storage}")
-                elif storage:
-                    suffix_parts.append(storage)
-                if sim_cfg and sim_cfg.lower() not in current_header.lower():
-                    suffix_parts.append(sim_cfg)
-                if color and color != "Все цвета" and color.lower() not in current_header.lower():
-                    suffix_parts.append(color)
-                elif color == "Все цвета":
-                    suffix_parts.append("Все цвета")
-                if region_kit and region_kit.lower() not in current_header.lower():
-                    suffix_parts.append(region_kit)
-                if not suffix_parts and left:
-                    suffix_parts.append(left)
-                full_title = " ".join([current_header] + suffix_parts).strip()
+                full_title = _compose_title(
+                    current_header,
+                    ram=ram,
+                    storage=storage,
+                    sim_cfg=sim_cfg,
+                    color=color,
+                    region_kit=region_kit,
+                    fallback_left=left,
+                )
                 used_header = current_header
             else:
-                # Нет ни своей модели, ни заголовка блока — пропускаем короткий мусор
                 if len(left) < 4:
+                    last_item_can_take_next_color = False
                     continue
                 full_title = left
                 used_header = ""
 
             if len(full_title) < 4:
+                last_item_can_take_next_color = False
                 continue
 
             items.append(
@@ -473,8 +660,10 @@ class InstagramPriceParser:
                     source_kind="rules",
                 )
             )
+            last_item_can_take_next_color = True
 
-        # Дедупликация по (variant_key, price) внутри одного поста
+        # IG-08: Дедупликация по полному (variant_key, price) — разные модели, память, SIM и цвета
+        # сохраняются отдельно даже при совпадении цены (например 910 000 или 1 140 000).
         deduped: List[InstagramPriceItem] = []
         seen = set()
         for it in items:
@@ -494,7 +683,6 @@ def _price_grounded_in_text(price: float, text: str) -> bool:
     digits_only = re.sub(r"[ \u00a0.]", "", text or "")
     if str(p_int) in digits_only:
         return True
-    # Проверка формата «645к» / «645k»
     if p_int % 1000 == 0 and re.search(rf"(?<!\d){p_int // 1000}[ \u00a0]*[кk](?![a-zа-яё0-9])", text or "", re.I):
         return True
     return False
