@@ -3,6 +3,20 @@
 Все значимые изменения проекта документируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/), проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [6.97.0] - 2026-12-23
+
+### Для пользователей
+- 📦 **Сжатие HTML и кэширование (P0):** главная и SPA-маршруты теперь отдаются через `web.Response` (сжимаются `gzip_middleware` с ~706 КБ до ~115 КБ) с `Cache-Control: public, max-age=300, must-revalidate`.
+- 🔍 **SEO, индексация и метаданные (P0–P1):**
+  - Добавлены `/robots.txt`, динамический `/sitemap.xml` (главная, категории, топ-200 карточек с `lastmod`), `/favicon.ico`, `/manifest.json` и `<meta name="theme-color">`.
+  - В `<head>` добавлены `canonical`, Open Graph, Twitter Card и JSON-LD (`WebSite` + `SearchAction`).
+  - На странице оставлен строго 1 `<h1>` (скрытые шаблоны view переведены на `<h2>` без изменения стилей).
+  - Добавлена кастомная HTML-страница 404 с поиском и быстрыми ссылками (с сохранением кода `404`).
+- 🔒 **Безопасность (P0–P1):**
+  - Добавлены заголовки `Content-Security-Policy-Report-Only` и `Permissions-Policy`.
+  - `/api/auth/dev-login` в проде отдаёт пустой `403` без тела.
+- ⚡ **Ускорение `/api/deals` (P1):** добавлен кэш `deals_cache` (TTL 120 с) + фоновый прогрев для Астаны, Алматы и всего Казахстана (`2.65 с` → `<10 мс`).
+
 ## [6.96.2] - 2026-12-20
 
 ### Для пользователей

@@ -330,7 +330,19 @@ def dev_login_allowed(request: web.Request) -> bool:
 
 
 # Пробы и статика одинаково не трогают базу сессий, в том числе /api/readiness — alias /api/health
-_NO_SESSION_PATHS = frozenset(("/api/live", "/api/health", "/api/readiness", "/favicon.ico", "/api/version"))
+_NO_SESSION_PATHS = frozenset((
+    "/api/live", "/api/health", "/api/readiness", "/api/version",
+    "/favicon.ico", "/robots.txt", "/sitemap.xml", "/manifest.json",
+))
+_CSP_REPORT_ONLY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://telegram.org; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: https:; "
+    "connect-src 'self' https:; "
+    "frame-ancestors 'none'"
+)
+_PERMISSIONS_POLICY = "camera=(self), microphone=(), geolocation=(), payment=()"
 _session_executor = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="kzph-session")
 
 
@@ -343,6 +355,8 @@ async def auth_middleware(request: web.Request, handler):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Content-Security-Policy-Report-Only", _CSP_REPORT_ONLY)
+        response.headers.setdefault("Permissions-Policy", _PERMISSIONS_POLICY)
         if request.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -430,6 +444,8 @@ async def auth_middleware(request: web.Request, handler):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Content-Security-Policy-Report-Only", _CSP_REPORT_ONLY)
+    response.headers.setdefault("Permissions-Policy", _PERMISSIONS_POLICY)
     if request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response

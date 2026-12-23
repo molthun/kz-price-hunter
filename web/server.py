@@ -259,10 +259,149 @@ def _public_user(user):
         "bot_blocked": bool(user.get("bot_blocked") or user.get("bot_blocked_at")),
     }
 
+_HTML_TEMPLATE_CACHE: Dict[str, Tuple[int, bytes]] = {}
+_SITEMAP_CACHE: Dict[str, Tuple[float, str]] = {}
+_FAVICON_SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    b'<rect width="64" height="64" rx="14" fill="#0f172a"/>'
+    b'<circle cx="32" cy="32" r="20" fill="none" stroke="#3b82f6" stroke-width="5"/>'
+    b'<circle cx="32" cy="32" r="10" fill="none" stroke="#60a5fa" stroke-width="4"/>'
+    b'<circle cx="32" cy="32" r="4" fill="#f59e0b"/>'
+    b'</svg>'
+)
+_MANIFEST_JSON = json.dumps({
+    "name": "KZ Price Hunter — Поиск лучших цен в Казахстане",
+    "short_name": "Price Hunter",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#0f172a",
+    "theme_color": "#0f172a",
+    "lang": "ru",
+    "icons": [
+        {"src": "/favicon.ico", "sizes": "any", "type": "image/svg+xml"}
+    ],
+}, ensure_ascii=False).encode("utf-8")
+_NOT_FOUND_HTML = (
+    "<!DOCTYPE html><html lang=\"ru\"><head><meta charset=\"UTF-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    "<meta name=\"theme-color\" content=\"#0f172a\">"
+    "<title>404 — Страница не найдена · KZ Price Hunter</title>"
+    "<style>body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;"
+    "display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;box-sizing:border-box}"
+    ".box{max-width:480px;width:100%;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:32px;text-align:center}"
+    "h1{margin:0 0 12px;font-size:1.6rem}p{color:#94a3b8;line-height:1.5;margin:0 0 20px}"
+    "form{display:flex;gap:8px;margin-bottom:20px}input{flex:1;padding:10px 14px;border-radius:10px;border:1px solid #475569;"
+    "background:#0f172a;color:#f8fafc;font-size:1rem}button{padding:10px 18px;border-radius:10px;border:none;background:#2563eb;"
+    "color:#fff;font-weight:600;cursor:pointer}.links{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}"
+    "a{color:#60a5fa;text-decoration:none;font-size:.95rem}a:hover{text-decoration:underline}</style></head>"
+    "<body><main class=\"box\"><h1>404 — Страница не найдена</h1>"
+    "<p>Похоже, эта ссылка устарела или была введена с ошибкой. Попробуйте найти товар через поиск:</p>"
+    "<form action=\"/search\" method=\"get\"><input type=\"search\" name=\"q\" placeholder=\"Например, iPhone 16 или MacBook Air\" required>"
+    "<button type=\"submit\">Найти</button></form>"
+    "<div class=\"links\"><a href=\"/\">Главная</a><a href=\"/deals\">Скидки</a>"
+    "<a href=\"/partner\">Кабинет магазина</a><a href=\"/privacy\">Конфиденциальность</a></div></main></body></html>"
+)
+
+
+def _html_template_response(filename: str, cache_control: str = "public, max-age=300, must-revalidate") -> web.Response:
+    """Читает HTML-шаблон с кэшированием по mtime и отдаёт web.Response (сжимается gzip_middleware)."""
+    path = TEMPLATES_DIR / filename
+    st = path.stat()
+    mtime_ns = st.st_mtime_ns
+    cached = _HTML_TEMPLATE_CACHE.get(filename)
+    if cached and cached[0] == mtime_ns:
+        body = cached[1]
+    else:
+        body = path.read_bytes()
+        _HTML_TEMPLATE_CACHE[filename] = (mtime_ns, body)
+    return web.Response(
+        body=body,
+        content_type="text/html",
+        charset="utf-8",
+        headers={"Cache-Control": cache_control},
+    )
+
+
+def _public_base_url(request: web.Request) -> str:
+    host = (request.headers.get("X-Forwarded-Host") or request.host or "shop.bogdanets.kz").split(",")[0].strip()
+    proto = (request.headers.get("X-Forwarded-Proto") or ("https" if is_secure_request(request) else "http")).split(",")[0].strip()
+    if host.endswith(".kz") or host.endswith(".ru"):
+        proto = "https"
+    return f"{proto}://{host}"
+
+
+@routes.get("/robots.txt")
+async def robots_txt_handler(request):
+    base = _public_base_url(request)
+    txt = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /admin\n"
+        "Disallow: /api/\n"
+        f"Sitemap: {base}/sitemap.xml\n"
+    )
+    return web.Response(text=txt, content_type="text/plain", charset="utf-8", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@routes.get("/sitemap.xml")
+async def sitemap_xml_handler(request):
+    from xml.sax.saxutils import escape as _xml_escape
+    base = _public_base_url(request)
+    now_ts = time.monotonic()
+    cached = _SITEMAP_CACHE.get(base)
+    if cached and (now_ts - cached[0]) < 600:
+        return web.Response(text=cached[1], content_type="application/xml", charset="utf-8", headers={"Cache-Control": "public, max-age=600"})
+
+    def _build_sitemap() -> str:
+        from database import get_connection
+        urls = [
+            (f"{base}/", None, "daily", "1.0"),
+            (f"{base}/deals", None, "hourly", "0.9"),
+            (f"{base}/partner", None, "weekly", "0.6"),
+            (f"{base}/privacy", None, "monthly", "0.3"),
+        ]
+        conn = get_connection()
+        try:
+            for (cid,) in conn.execute("SELECT id FROM categories WHERE is_active = 1 ORDER BY search_priority DESC LIMIT 120").fetchall():
+                urls.append((f"{base}/search?cat={cid}", None, "daily", "0.8"))
+            for pid, upd in conn.execute(
+                """SELECT p.id, MAX(o.updated_at) AS upd
+                   FROM canonical_products p
+                   JOIN offers o ON o.product_id = p.id AND o.is_active = 1
+                   GROUP BY p.id
+                   ORDER BY COUNT(DISTINCT o.seller_id) DESC, upd DESC
+                   LIMIT 200"""
+            ).fetchall():
+                lastmod = str(upd)[:10] if upd else None
+                urls.append((f"{base}/product/{pid}", lastmod, "daily", "0.7"))
+        finally:
+            conn.close()
+        parts = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+        for loc, lastmod, freq, prio in urls:
+            lm = f"<lastmod>{_xml_escape(lastmod)}</lastmod>" if lastmod else ""
+            parts.append(f"<url><loc>{_xml_escape(loc)}</loc>{lm}<changefreq>{freq}</changefreq><priority>{prio}</priority></url>")
+        parts.append("</urlset>")
+        return "\n".join(parts)
+
+    xml_text = await run_db(_build_sitemap)
+    _SITEMAP_CACHE[base] = (now_ts, xml_text)
+    return web.Response(text=xml_text, content_type="application/xml", charset="utf-8", headers={"Cache-Control": "public, max-age=600"})
+
+
+@routes.get("/favicon.ico")
+async def favicon_handler(request):
+    return web.Response(body=_FAVICON_SVG, content_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@routes.get("/manifest.json")
+async def manifest_handler(request):
+    return web.Response(body=_MANIFEST_JSON, content_type="application/manifest+json", charset="utf-8", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @routes.get("/")
 async def index_handler(request):
     """Покупательская главная страница Search-first (единый интерфейс, legacy отключён)."""
-    return web.FileResponse(TEMPLATES_DIR / "search_first.html")
+    return _html_template_response("search_first.html")
 
 @routes.get("/dashboard")
 async def dashboard_handler(request):
@@ -276,27 +415,27 @@ async def admin_page_handler(request):
     """Страница администрирования сервиса: только для админов, остальных возвращает на сайт."""
     if not is_admin(request.get("user")):
         raise web.HTTPFound("/")
-    return web.FileResponse(TEMPLATES_DIR / "admin.html")
+    return _html_template_response("admin.html", cache_control="no-store")
 
 
 @routes.get("/partner")
 async def partner_page_handler(request):
     """Кабинет магазина (/partner): управление присутствием в каталоге, opt-out и загрузка прайсов."""
-    return web.FileResponse(TEMPLATES_DIR / "partner.html")
+    return _html_template_response("partner.html")
 
 @routes.get("/search")
 async def search_page_handler(request):
     """Страница поисковой выдачи с фильтрами и пагинацией (KZPH-G3-01)."""
-    return web.FileResponse(TEMPLATES_DIR / "search_first.html")
+    return _html_template_response("search_first.html")
 
 @routes.get("/offer/{offer_id}")
 async def offer_page_handler(request):
-    return web.FileResponse(TEMPLATES_DIR / "search_first.html")
+    return _html_template_response("search_first.html")
 
 @routes.get("/product/{product_id}")
 async def product_page_handler(request):
     """Каноническая страница товара с предложениями продавцов и каналами (KZPH-G3-01)."""
-    return web.FileResponse(TEMPLATES_DIR / "search_first.html")
+    return _html_template_response("search_first.html")
 
 @routes.get("/deals")
 @routes.get("/deals-v1")
@@ -307,21 +446,21 @@ async def product_page_handler(request):
 @routes.get("/deals/v3")
 async def deals_page_handler(request):
     """Полноэкранная вертикальная лента скидок в стиле Reels (KZPH-G4-01)."""
-    return web.FileResponse(TEMPLATES_DIR / "search_first.html")
+    return _html_template_response("search_first.html")
 
 @routes.get("/favorites")
 async def favorites_page_handler(request):
     """Страница сохранённых товаров и скидок (KZPH-G5-01)."""
-    return web.FileResponse(TEMPLATES_DIR / "search_first.html")
+    return _html_template_response("search_first.html")
 
 @routes.get("/profile")
 async def profile_page_handler(request):
     """Страница профиля пользователя, наблюдений и настроек (KZPH-G5-03)."""
-    return web.FileResponse(TEMPLATES_DIR / "search_first.html")
+    return _html_template_response("search_first.html")
 
 @routes.get("/privacy")
 async def privacy_handler(request):
-    return web.FileResponse(TEMPLATES_DIR / "privacy.html")
+    return _html_template_response("privacy.html")
 
 # Выделенный пул потоков для коротких DB/API операций, изолированный от тяжелого сетевого IO скраперов (B01)
 _db_executor = concurrent.futures.ThreadPoolExecutor(max_workers=16, thread_name_prefix="kzph-db")
@@ -719,10 +858,23 @@ async def deals_handler(request):
     search = request.query.get("search", None)
     deal_type = request.query.get("type", "all")
     sort_by = request.query.get("sort", "discount_desc")
-    limit = _int_param(request, "limit", 60, minimum=1, maximum=300)
+    limit = _int_param(request, "limit", 50, minimum=1, maximum=300)
     offset = _int_param(request, "offset", 0, minimum=0, maximum=10000)
     sizes_filter = _parse_deals_sizes_query(request)
     profile_sizes = _parse_deals_profile_sizes_query(request)
+
+    deals_cache = getattr(getattr(request, "app", None), "get", lambda *_: None)("deals_cache")
+    if not isinstance(deals_cache, BoundedTTLCache):
+        deals_cache = None
+    cache_key = (
+        shop, city, category, search, deal_type, sort_by, limit, offset,
+        tuple(sizes_filter or ()),
+        tuple(sorted((profile_sizes or {}).items())) if isinstance(profile_sizes, dict) else None,
+    )
+    if deals_cache is not None:
+        cached = deals_cache.get(cache_key)
+        if cached is not None:
+            return web.json_response(cached)
 
     from database import get_store_deals
     data = await asyncio.to_thread(
@@ -738,6 +890,8 @@ async def deals_handler(request):
         sizes=sizes_filter,
         profile_sizes=profile_sizes,
     )
+    if deals_cache is not None and isinstance(data, dict):
+        deals_cache[cache_key] = data
     return web.json_response(data)
 
 @routes.post("/api/alerts/dismiss")
@@ -4303,7 +4457,7 @@ async def telegram_webapp_login_handler(request):
 @routes.post("/api/auth/dev-login")
 async def dev_login_handler(request):
     if not dev_login_allowed(request):
-        return web.json_response({"status": "error", "message": "Вход разработчика отключен"}, status=403)
+        return web.Response(status=403)
     uid = DEV_ADMIN_ID
     existing = get_user(uid)
     if existing and existing.get("is_blocked"):
@@ -7930,6 +8084,23 @@ async def browse_cache_warmer_worker(app):
                         await asyncio.sleep(0.25)
                 if warmed:
                     print(f"[BrowseCache] ⚡ Прогрето вкладок каталога в фоне: {warmed}")
+            deals_cache = app.get("deals_cache")
+            if isinstance(deals_cache, BoundedTTLCache):
+                from database import get_store_deals
+                for d_city in (None, "Астана", "Алматы"):
+                    for d_lim in (50, 60):
+                        dk = (None, d_city, None, None, "all", "discount_desc", d_lim, 0, (), None)
+                        try:
+                            d_data = await asyncio.to_thread(
+                                get_store_deals, city=d_city, deal_type="all", sort_by="discount_desc", limit=d_lim, offset=0
+                            )
+                            if isinstance(d_data, dict):
+                                deals_cache[dk] = d_data
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception:
+                            pass
+                        await asyncio.sleep(0.1)
         except asyncio.CancelledError:
             return
         except Exception as exc:
@@ -7975,6 +8146,23 @@ async def background_tasks(app):
         task.cancel()
     await asyncio.gather(*tasks, *list(_scan_tasks), return_exceptions=True)
     await asyncio.to_thread(telemetry.stop)
+
+@web.middleware
+async def not_found_html_middleware(request, handler):
+    """Отдаёт кастомную HTML-страницу 404 (с кодом 404) для неизвестных браузерных путей."""
+    try:
+        return await handler(request)
+    except web.HTTPNotFound:
+        if request.path.startswith("/api/"):
+            raise
+        return web.Response(
+            text=_NOT_FOUND_HTML,
+            status=404,
+            content_type="text/html",
+            charset="utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
+
 
 @web.middleware
 async def gzip_middleware(request, handler):
@@ -8154,7 +8342,7 @@ def create_app():
     diagnostics.mark_process_start()
     init_db()
     app = web.Application(
-        middlewares=[telemetry_middleware, canonical_host_redirect_middleware, auth_middleware, gzip_middleware],
+        middlewares=[telemetry_middleware, canonical_host_redirect_middleware, auth_middleware, gzip_middleware, not_found_html_middleware],
         client_max_size=16 * 1024 * 1024,
     )
     app.on_startup.append(_init_thread_pool)
@@ -8164,6 +8352,8 @@ def create_app():
     _register_stats_cache(app["search_browse_cache"])
     app["catalog_context_cache"] = BoundedTTLCache(maxsize=4, ttl=60)
     _register_stats_cache(app["catalog_context_cache"])
+    app["deals_cache"] = BoundedTTLCache(maxsize=128, ttl=120)
+    _register_stats_cache(app["deals_cache"])
     if ALLOW_DEV_LOGIN:
         print("[Auth] 🧑‍💻 Вход разработчика включен (локальный запуск): кнопка «Вход разработчика» в шапке, права администратора")
     elif not ADMIN_TELEGRAM_IDS:

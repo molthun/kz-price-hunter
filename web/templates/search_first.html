@@ -5,7 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KZ Price Hunter — Поиск лучших цен на товары в Казахстане</title>
   <meta name="description" content="Поисковик цен по сотням магазинов Казахстана. Сравнение предложений, реальные продавцы и скидки.">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="canonical" href="https://shop.bogdanets.kz/">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎯</text></svg>">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="KZ Price Hunter">
+  <meta property="og:title" content="KZ Price Hunter — Поиск лучших цен на товары в Казахстане">
+  <meta property="og:description" content="Поисковик цен по сотням магазинов Казахстана. Сравнение предложений, реальные продавцы и скидки.">
+  <meta property="og:url" content="https://shop.bogdanets.kz/">
+  <meta property="og:image" content="https://shop.bogdanets.kz/favicon.ico">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"WebSite","name":"KZ Price Hunter","url":"https://shop.bogdanets.kz/","potentialAction":{"@type":"SearchAction","target":"https://shop.bogdanets.kz/search?q={query}","query-input":"required name=query"}}
+  </script>
   <script>
     /* Synchronous early theme application to avoid FOUC */
     (function() {
@@ -7073,7 +7087,7 @@
 
         <div class="detail-main-info">
           <div class="card-badges" id="detailBadges"></div>
-          <h1 class="detail-title" id="detailProductTitle">Название товара</h1>
+          <h2 class="detail-title" id="detailProductTitle">Название товара</h2>
           <div id="detailConditionNotice" hidden style="margin:8px 0 12px; padding:10px 14px; border-radius:10px; border:1px solid rgba(245,158,11,0.45); background:rgba(245,158,11,0.12); color:#fbbf24; font-size:0.86rem; line-height:1.45;"></div>
 
           <div class="detail-price-box">
@@ -7211,11 +7225,11 @@
     <!-- ============================================================= -->
     <section id="viewFavorites" class="view-section">
       <div class="favorites-header">
-        <h1 class="favorites-title">
+        <h2 class="favorites-title">
           <span>♡</span>
           <span>Избранные товары</span>
           <span id="favHeaderCount" style="font-size: 0.95rem; font-weight: normal; color: var(--text-muted);">(0)</span>
-        </h1>
+        </h2>
         <div style="display: flex; gap: 8px; align-items: center;">
           <button id="favSyncBtn" class="favorites-sync-btn" onclick="Favorites.syncWithServer(true)" title="Синхронизировать с аккаунтом" style="display: none;">
             🔄 Синхронизировать
@@ -7266,7 +7280,7 @@
           <div class="profile-user-details" style="flex: 1;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px;">
               <div>
-                <h1 class="profile-name" id="profileUserName">Мой профиль</h1>
+                <h2 class="profile-name" id="profileUserName">Мой профиль</h2>
                 <div class="profile-subtext" id="profileUserSubtext">Гостевой сеанс • Локальные настройки и избранное</div>
               </div>
               <div class="profile-user-actions">
@@ -7530,7 +7544,7 @@
           </div>
 
           <div id="closedDevGuestContent">
-            <h1 class="closed-dev-title">🛠 Платформа на этапе закрытого обновления</h1>
+            <h2 class="closed-dev-title">🛠 Платформа на этапе закрытого обновления</h2>
             <p class="closed-dev-text">
               В настоящее время сайт закрыт на разработку и тестирование новых функций.
               Просмотр каталога, цен, скидок и поиск доступны только авторизованным и подтверждённым пользователям.
@@ -7546,7 +7560,7 @@
 
           <div id="closedDevPendingContent" style="display: none;">
             <div class="pending-user-icon">⏳</div>
-            <h1 class="closed-dev-title">Ожидание подтверждения владельцем</h1>
+            <h2 class="closed-dev-title">Ожидание подтверждения владельцем</h2>
             <p class="closed-dev-text">
               Вы успешно авторизовались через Telegram. На период разработки доступ к поиску и данным каталога активируется вручную владельцем сервиса.
             </p>
