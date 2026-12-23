@@ -410,6 +410,33 @@
         <div style="font-weight:700; margin-bottom:6px;">Заявки владельцев магазинов (Управление / Opt-out)</div>
         <div id="partnerClaimsList"></div>
       </div>
+      <details id="instagramManagerBox" style="margin:10px 0 14px; padding:10px 12px; border:1px solid var(--border, #e2e8f0); border-radius:10px;" ontoggle="if(this.open) loadInstagramSourcesAdmin()">
+        <summary style="cursor:pointer; font-weight:700; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span>📸 Instagram-источники и предпросмотр прайсов (v6.99.0)</span>
+          <span id="igTokenBadge" style="margin-left:auto; font-size:0.8em; font-weight:600; color:var(--muted, #64748b);"></span>
+        </summary>
+        <div style="margin-top:10px; display:grid; gap:10px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input id="igCheckHandleInput" type="text" placeholder="@mobilnik_astana или URL профиля" style="flex:1; min-width:220px; padding:7px 10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit;">
+            <button type="button" class="btn-secondary" onclick="checkInstagramAccessAdmin()">Проверить подключение</button>
+          </div>
+          <div id="igCheckResult" style="font-size:0.85em; color:var(--muted, #94a3b8);"></div>
+          <div>
+            <div style="font-size:0.85em; font-weight:600; margin-bottom:4px;">Предпросмотр разбора многострочного прайса (без записи в БД):</div>
+            <textarea id="igPreviewText" rows="4" placeholder="Вставьте описание публикации Instagram (например, из @mobilnik_astana)…" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit; font-family:inherit; box-sizing:border-box;"></textarea>
+            <div style="display:flex; gap:8px; margin-top:6px; align-items:center;">
+              <input id="igPreviewCity" type="text" value="Астана" placeholder="Город" style="width:140px; padding:6px 10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg, #0f172a); color:inherit;">
+              <button type="button" class="btn-primary" onclick="previewInstagramPriceAdmin()">Разобрать прайс</button>
+              <span id="igPreviewMeta" style="font-size:0.85em; color:var(--muted, #94a3b8);"></span>
+            </div>
+            <div id="igPreviewTable" style="margin-top:8px; max-height:240px; overflow:auto; font-size:0.84em;"></div>
+          </div>
+          <div>
+            <div style="font-size:0.85em; font-weight:600; margin-bottom:4px;">Подключённые Instagram-источники (автосбор раз в 6 ч):</div>
+            <div id="igSourcesList" style="font-size:0.85em; color:var(--muted, #94a3b8);">Откройте панель для загрузки…</div>
+          </div>
+        </div>
+      </details>
       <details id="incompleteShopsBox" style="margin:10px 0 14px; padding:10px 12px; border:1px solid var(--border, #e2e8f0); border-radius:10px;">
         <summary style="cursor:pointer; font-weight:700; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <span>📋 Дозаполнение контактов и реквизитов магазинов (<span id="incompleteCount">…</span>)</span>
@@ -3720,6 +3747,93 @@
       } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
     };
   })();
+  function _igEsc(v) {
+    return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+  window.loadInstagramSourcesAdmin = async function() {
+    const listEl = document.getElementById('igSourcesList');
+    const badgeEl = document.getElementById('igTokenBadge');
+    if (!listEl) return;
+    try {
+      const res = await fetch('/api/v2/admin/instagram/sources');
+      const data = await res.json();
+      if (!data.ok) { listEl.textContent = data.error || 'Ошибка загрузки'; return; }
+      if (badgeEl) {
+        badgeEl.textContent = (data.token_configured && data.own_business_id_configured)
+          ? 'Graph API настроен'
+          : 'Токен Graph API не задан (ручной режим)';
+      }
+      const items = data.sources || [];
+      if (!items.length) { listEl.textContent = 'Instagram-источников пока нет.'; return; }
+      listEl.innerHTML = items.map(s => `
+        <div style="display:flex; gap:8px; align-items:center; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border, #334155); flex-wrap:wrap;">
+          <div>
+            <strong>@${_igEsc(s.handle)}</strong>
+            <span style="opacity:.75;">· статус: ${_igEsc(s.last_status || 'PENDING')}</span>
+            ${s.last_fetch_at ? `<span style="opacity:.75;">· последний сбор: ${_igEsc(String(s.last_fetch_at).slice(0, 16))}</span>` : ''}
+            ${s.last_error ? `<div style="color:#f87171; font-size:0.9em;">${_igEsc(s.last_error)}</div>` : ''}
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn-secondary" onclick="runInstagramSourceFetch('${_igEsc(s.id)}')">Собрать</button>
+            <button type="button" class="btn-secondary" onclick="toggleInstagramSource('${_igEsc(s.id)}', ${s.enabled ? 'false' : 'true'})">${s.enabled ? 'Отключить' : 'Включить'}</button>
+          </div>
+        </div>
+      `).join('');
+    } catch (e) { listEl.textContent = 'Ошибка сети'; }
+  };
+  window.checkInstagramAccessAdmin = async function() {
+    const inp = document.getElementById('igCheckHandleInput');
+    const out = document.getElementById('igCheckResult');
+    if (!inp || !out) return;
+    out.textContent = 'Проверяем…';
+    try {
+      const res = await fetch('/api/v2/admin/instagram/check', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ handle: inp.value.trim() }),
+      });
+      const d = await res.json();
+      out.textContent = d.ok
+        ? `✅ Доступ подтверждён (${d.mode}), найдено публикаций в пробе: ${d.posts_sample}`
+        : `⚠️ ${d.error || 'Недоступно'} (${d.mode || 'error'})`;
+    } catch (e) { out.textContent = 'Ошибка запроса'; }
+  };
+  window.previewInstagramPriceAdmin = async function() {
+    const txt = document.getElementById('igPreviewText');
+    const city = document.getElementById('igPreviewCity');
+    const meta = document.getElementById('igPreviewMeta');
+    const tbl = document.getElementById('igPreviewTable');
+    if (!txt || !tbl) return;
+    meta.textContent = 'Разбираем…';
+    try {
+      const res = await fetch('/api/v2/admin/instagram/preview', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ text: txt.value, city: (city && city.value) || 'Все' }),
+      });
+      const d = await res.json();
+      if (!d.ok) { meta.textContent = d.error || 'Ошибка'; tbl.innerHTML = ''; return; }
+      meta.textContent = `Распознано позиций: ${d.count}`;
+      tbl.innerHTML = (d.items || []).map(it =>
+        `<div style="padding:4px 0; border-bottom:1px solid var(--border, #334155);">
+          <strong>${_igEsc(it.title)}</strong> — ${Number(it.price).toLocaleString('ru-RU')} ₸
+          ${it.old_price ? `<s style="opacity:.6;">${Number(it.old_price).toLocaleString('ru-RU')} ₸</s>` : ''}
+          <span style="opacity:.75;">[${_igEsc(it.condition)}${it.sim_config ? ' · ' + _igEsc(it.sim_config) : ''}${it.color ? ' · ' + _igEsc(it.color) : ''}]</span>
+        </div>`
+      ).join('') || '<div>Позиции с ценами не найдены.</div>';
+    } catch (e) { meta.textContent = 'Ошибка сети'; }
+  };
+  window.toggleInstagramSource = async function(id, enabled) {
+    await fetch('/api/v2/admin/instagram/sources/' + encodeURIComponent(id) + '/toggle', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ enabled: Boolean(enabled) }),
+    });
+    window.loadInstagramSourcesAdmin();
+  };
+  window.runInstagramSourceFetch = async function(id) {
+    const res = await fetch('/api/v2/admin/instagram/sources/' + encodeURIComponent(id) + '/fetch', { method: 'POST' });
+    const d = await res.json();
+    alert(d.ok ? `Сбор завершён: постов ${d.result.posts}, новых офферов ${d.result.offers}, без изменений ${d.result.unchanged}` : `Ошибка: ${(d.result && d.result.error) || d.error || 'недоступно'}`);
+    window.loadInstagramSourcesAdmin();
+  };
 </script>
 </body>
 </html>

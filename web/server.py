@@ -3743,6 +3743,110 @@ async def admin_seller_channel_fetch_now_handler(request):
     return web.json_response(res, status=200 if res.get("ok") else 400)
 
 
+@routes.post("/api/v2/admin/instagram/check")
+@require_admin
+async def admin_instagram_check_handler(request):
+    """IG-05: проверяет доступность Instagram-аккаунта через официальный Graph API без записи в БД."""
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Некорректный JSON"}, status=400)
+    handle = str((body or {}).get("handle") or "").strip()
+    if not handle:
+        return web.json_response({"ok": False, "error": "Укажите Instagram @handle или URL"}, status=400)
+    from domain.social_connector import InstagramConnector
+    res = await asyncio.to_thread(InstagramConnector().check_access, handle)
+    return web.json_response(res)
+
+
+@routes.post("/api/v2/admin/instagram/preview")
+@require_admin
+async def admin_instagram_preview_handler(request):
+    """IG-05: предпросмотр разбора многострочного прайса Instagram без записи в БД."""
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Некорректный JSON"}, status=400)
+    text = str((body or {}).get("text") or (body or {}).get("caption") or "").strip()
+    city = str((body or {}).get("city") or "Все").strip() or "Все"
+    if not text:
+        return web.json_response({"ok": False, "error": "Вставьте текст публикации для разбора"}, status=400)
+    if len(text) > 20000:
+        return web.json_response({"ok": False, "error": "Текст слишком длинный (до 20 000 символов)"}, status=400)
+
+    from domain.instagram_price_parser import InstagramPriceParser, compute_post_content_hash
+    items = await asyncio.to_thread(InstagramPriceParser.parse, text, default_city=city)
+    return web.json_response({
+        "ok": True,
+        "count": len(items),
+        "content_hash": compute_post_content_hash(text),
+        "items": [it.to_dict() for it in items],
+    })
+
+
+@routes.get("/api/v2/admin/instagram/sources")
+@require_admin
+async def admin_instagram_sources_handler(request):
+    """IG-05: список настроенных Instagram-источников, их статусов, ошибок и конфигурации токена."""
+    def _list(conn):
+        from repositories.social_source_repo import SocialSourceRepository
+        from domain.social_connector import SocialPlatform
+        all_sources = SocialSourceRepository(conn).list_sources(enabled_only=False)
+        ig = [s.to_dict() for s in all_sources if s.platform == SocialPlatform.INSTAGRAM]
+        return ig
+
+    items = await asyncio.to_thread(_with_db, _list)
+    return web.json_response({
+        "ok": True,
+        "token_configured": bool(os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()),
+        "own_business_id_configured": bool(os.environ.get("INSTAGRAM_OWN_BUSINESS_ID", "").strip()),
+        "default_interval_hours": 6,
+        "sources": items,
+    })
+
+
+@routes.post("/api/v2/admin/instagram/sources/{source_id}/toggle")
+@require_admin
+async def admin_instagram_source_toggle_handler(request):
+    """IG-05: независимое включение/отключение Instagram-источника."""
+    sid = request.match_info["source_id"]
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    enabled = bool((body or {}).get("enabled", False))
+
+    def _toggle(conn):
+        from repositories.social_source_repo import SocialSourceRepository
+        updated = SocialSourceRepository(conn).set_enabled(sid, enabled)
+        return updated.to_dict() if updated else None
+
+    src = await asyncio.to_thread(_with_db, _toggle)
+    if not src:
+        return web.json_response({"ok": False, "error": "Источник не найден"}, status=404)
+    return web.json_response({"ok": True, "source": src})
+
+
+@routes.post("/api/v2/admin/instagram/sources/{source_id}/fetch")
+@require_admin
+async def admin_instagram_source_fetch_handler(request):
+    """IG-05: ручной запуск разового сбора выбранного Instagram-источника."""
+    sid = request.match_info["source_id"]
+
+    def _run_one(conn):
+        from repositories.social_source_repo import SocialSourceRepository
+        import social_ingest
+        src = SocialSourceRepository(conn).get_by_id(sid)
+        if not src:
+            return None
+        return social_ingest.ingest_source(src, conn=conn).to_dict()
+
+    res = await asyncio.to_thread(_with_db, _run_one)
+    if res is None:
+        return web.json_response({"ok": False, "error": "Источник не найден"}, status=404)
+    return web.json_response({"ok": res.get("status") in ("OK", "EMPTY"), "result": res})
+
+
 @routes.get("/api/v2/admin/source-norm/recommendations")
 @routes.get("/api/admin/source-norm/recommendations")
 @require_admin

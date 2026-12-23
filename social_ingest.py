@@ -44,6 +44,8 @@ class IngestResult:
     status: str
     posts: int = 0
     observations: int = 0
+    unchanged: int = 0
+    updated: int = 0
     candidates: int = 0
     offers: int = 0
     error: str = ""
@@ -62,6 +64,8 @@ class IngestResult:
             "status": self.status,
             "posts": self.posts,
             "observations": self.observations,
+            "unchanged": self.unchanged,
+            "updated": self.updated,
             "candidates": self.candidates,
             "offers": self.offers,
             "error": self.error,
@@ -122,14 +126,28 @@ def _ingest_source(source: SocialSource,
         pipeline = SocialOfferPipeline(conn)
         candidate_count = 0
         offer_count = 0
+        unchanged_count = 0
+        updated_count = 0
         for observation in observations:
+            # IG-03/IG-04: повторное чтение неизменённого поста с тем же content_hash
+            # НЕ продлевает observed_at и expires_at и не дублирует импорт.
+            new_hash = str((observation.raw_metadata or {}).get("content_hash") or "").strip()
+            existing = observations_repo.get_by_id(observation.id)
+            if existing is not None and new_hash:
+                prev_hash = str((existing.raw_metadata or {}).get("content_hash") or "").strip()
+                if prev_hash and prev_hash == new_hash:
+                    unchanged_count += 1
+                    continue
+                updated_count += 1
             observations_repo.save_observation(observation)
             candidates = observations_repo.extract_candidates(observation)
             candidate_count += len(candidates)
             created_offers = pipeline.process_candidates(observation, candidates)
             conn.commit()
             offer_count += len(created_offers)
-        result.observations = len(observations)
+        result.observations = len(observations) - unchanged_count
+        result.unchanged = unchanged_count
+        result.updated = updated_count
         result.candidates = candidate_count
         result.offers = offer_count
 
@@ -258,17 +276,45 @@ async def ingest_source_async(source: SocialSource,
                 conn.close()
 
 
-async def ingest_due_sources(limit: int = 5, with_vision: bool = False) -> List[IngestResult]:
-    """Последовательно обходит включённые источники; вызывать из фоновой задачи/CLI."""
+def _source_is_due(source: SocialSource, interval_hours: float, now_dt) -> bool:
+    """True, если источник ещё не собирался или с последнего сбора прошло >= interval_hours."""
+    if not source.last_fetch_at:
+        return True
+    try:
+        from datetime import datetime, timedelta, timezone
+        prev = datetime.fromisoformat(source.last_fetch_at)
+        if prev.tzinfo is None:
+            prev = prev.replace(tzinfo=timezone.utc)
+        else:
+            prev = prev.astimezone(timezone.utc)
+        return (now_dt - prev) >= timedelta(hours=max(0.1, float(interval_hours)))
+    except ValueError:
+        return True
+
+
+async def ingest_due_sources(
+    limit: int = 5,
+    with_vision: bool = False,
+    interval_hours: float = 6.0,
+    platform: Optional[str] = None,
+) -> List[IngestResult]:
+    """Последовательно обходит включённые источники, у которых наступило расписание (по умолчанию 6 ч)."""
+    from datetime import datetime, timezone
     from database import get_connection
+    now_dt = datetime.now(timezone.utc)
     conn = get_connection()
     try:
-        sources = SocialSourceRepository(conn).list_sources(enabled_only=True)[:max(1, int(limit))]
+        all_enabled = SocialSourceRepository(conn).list_sources(enabled_only=True)
     finally:
         conn.close()
 
+    due = [
+        src for src in all_enabled
+        if (not platform or src.platform == platform) and _source_is_due(src, interval_hours, now_dt)
+    ][:max(1, int(limit))]
+
     results: List[IngestResult] = []
-    for source in sources:
+    for source in due:
         if with_vision:
             result = await ingest_source_async(source, with_vision=True)
         else:

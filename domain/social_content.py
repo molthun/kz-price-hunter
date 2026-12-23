@@ -459,6 +459,33 @@ class SocialContentExtractor:
         global_city = cls._detect_city(raw_text)
         global_condition = cls._detect_condition(raw_text)
 
+        # IG-02: для публикаций Instagram (или многострочных прайсов с заголовками блоков)
+        # используем расширенный парсер InstagramPriceParser с наследованием модели, SIM/eSIM и RU/KZ.
+        platform = str((observation.raw_metadata or {}).get("platform") or "").lower()
+        if platform == "instagram":
+            from domain.instagram_price_parser import InstagramPriceParser
+            ig_items = InstagramPriceParser.parse(
+                raw_text,
+                default_city=global_city,
+                default_condition=global_condition,
+            )
+            if ig_items:
+                for it in ig_items:
+                    candidates.append(
+                        ExtractedOfferCandidate(
+                            raw_title=it.title,
+                            price=it.price,
+                            old_price=it.old_price,
+                            condition=it.condition,
+                            city=it.city,
+                            availability=it.availability,
+                            confidence=it.confidence,
+                            expires_at=default_expires,
+                            raw_snippet=it.raw_line,
+                        )
+                    )
+                return candidates
+
         for line in lines:
             # Skip pure contact or hashtag lines
             if line.startswith("#") or "whatsapp" in line.lower() or "direct" in line.lower() and len(line) < 30:

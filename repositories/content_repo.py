@@ -24,7 +24,7 @@ logger = logging.getLogger("kz_price_hunter.repositories.content")
 
 # Чужой контент не хранится (FA69R-03): текст поста, ссылки на медиа, OCR и картинки используются только
 # в памяти во время извлечения. В базу попадают технические идентификаторы и ссылка на первоисточник.
-STORED_METADATA_KEYS = ("platform", "handle", "post_url", "source_id")
+STORED_METADATA_KEYS = ("platform", "handle", "post_url", "source_id", "content_hash")
 
 
 def normalize_iso_utc(ts: Optional[str]) -> Optional[str]:

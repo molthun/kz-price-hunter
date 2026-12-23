@@ -265,20 +265,24 @@ class TelegramChannelConnector:
 
 
 class InstagramConnector:
-    """Instagram Graph API: медиа и сторис бизнес-аккаунта по числовому ID.
+    """Instagram Graph API: медиа/сторис своего бизнес-аккаунта или Business Discovery по @username.
 
-    Публичного способа читать Instagram без токена нет, поэтому:
-    - нужен INSTAGRAM_ACCESS_TOKEN (или переданный токен) и числовой Business ID;
-    - без токена коннектор явно сообщает «нет доступа», а не изображает пустой каталог.
+    Поддерживает два официальных режима Graph API (без cookies и обхода авторизации):
+    1. Числовой Business ID — прямой запрос `/{user_id}/media` и `/{user_id}/stories`.
+    2. `@username` стороннего публичного Business/Creator аккаунта — Business Discovery
+       через `INSTAGRAM_OWN_BUSINESS_ID` (`/{own_id}?fields=business_discovery.username(...)`).
+    Без токена коннектор явно сообщает «нет доступа», а не изображает пустой каталог.
     """
 
     platform = SocialPlatform.INSTAGRAM
 
     def __init__(self, http_get: Optional[Callable[..., Any]] = None,
                  access_token: Optional[str] = None,
-                 base_url: str = "https://graph.facebook.com/v21.0"):
+                 own_business_id: Optional[str] = None,
+                 base_url: str = "https://graph.facebook.com/v23.0"):
         self._http_get = http_get
         self._access_token = access_token
+        self._own_business_id = own_business_id
         self.base_url = base_url
 
     @property
@@ -286,17 +290,89 @@ class InstagramConnector:
         return self._access_token if self._access_token is not None else os.environ.get(
             "INSTAGRAM_ACCESS_TOKEN", "")
 
+    @property
+    def own_business_id(self) -> str:
+        return self._own_business_id if self._own_business_id is not None else os.environ.get(
+            "INSTAGRAM_OWN_BUSINESS_ID", "").strip()
+
     def _get(self, url: str, **kwargs: Any) -> Any:
         if self._http_get is None:
             from scrapers import http as requests
             return requests.get(url, **kwargs)
         return self._http_get(url, **kwargs)
 
+    def fetch(self, handle: str, limit: int = 25) -> List[FetchedPost]:
+        return self.fetch_media(handle, limit=limit)
+
     def fetch_media(self, handle: str, limit: int = 25) -> List[FetchedPost]:
-        return self._fetch_edge(handle, "media", ContentType.POST, limit)
+        norm = normalize_handle(self.platform, handle)
+        if not norm.isdigit() and self.own_business_id:
+            return self.fetch_business_discovery(norm, limit=limit)
+        return self._fetch_edge(norm, "media", ContentType.POST, limit)
 
     def fetch_stories(self, handle: str, limit: int = 25) -> List[FetchedPost]:
         return self._fetch_edge(handle, "stories", ContentType.STORY, limit)
+
+    def fetch_business_discovery(self, username: str, limit: int = 25) -> List[FetchedPost]:
+        """Официальный Meta Graph API Business Discovery для стороннего Business/Creator аккаунта."""
+        if not self.access_token:
+            raise ConnectorUnavailable("Instagram: не задан INSTAGRAM_ACCESS_TOKEN")
+        if not self.own_business_id or not self.own_business_id.isdigit():
+            raise ConnectorUnavailable("Instagram: не задан числовой INSTAGRAM_OWN_BUSINESS_ID")
+        target = normalize_handle(self.platform, username)
+        fields = (
+            f"business_discovery.username({target})"
+            f"{{id,username,name,media.limit({int(limit)})"
+            f"{{id,caption,media_type,media_url,permalink,timestamp,children{{id,media_type,media_url}}}}}}"
+        )
+        url = f"{self.base_url}/{self.own_business_id}?fields={fields}&access_token={self.access_token}"
+        response = self._get(url, headers=DEFAULT_HEADERS, timeout=20)
+        status = _response_status(response)
+        if status == 429:
+            raise ConnectorRateLimited("Instagram: лимит Graph API Business Discovery", _retry_after(response))
+        if status in (400, 401, 403, 404):
+            raise ConnectorUnavailable(
+                f"Instagram: аккаунт @{target} недоступен через Business Discovery (HTTP {status}; "
+                "аккаунт должен быть публичным Business/Creator)"
+            )
+        if status >= 400:
+            raise ConnectorUnavailable(f"Instagram: ошибка Business Discovery (HTTP {status})")
+        payload_text = _response_text(response)
+        try:
+            payload = json.loads(payload_text) if payload_text else {}
+        except json.JSONDecodeError as exc:
+            raise ConnectorUnavailable("Instagram: ответ Business Discovery не является JSON") from exc
+        bd = payload.get("business_discovery") if isinstance(payload, dict) else None
+        if not isinstance(bd, dict):
+            raise ConnectorUnavailable(f"Instagram: профиль @{target} не найден в ответе Business Discovery")
+        media_block = bd.get("media") if isinstance(bd.get("media"), dict) else {}
+        return self.parse_media(media_block, target, content_type=ContentType.POST)
+
+    def check_access(self, handle: str) -> Dict[str, Any]:
+        """Проверяет доступность Instagram-источника без записи в БД и без утечки токена."""
+        try:
+            norm = normalize_handle(self.platform, handle)
+        except ValueError as exc:
+            return {"ok": False, "mode": "invalid_handle", "handle": handle, "error": str(exc)}
+        if not self.access_token:
+            return {
+                "ok": False,
+                "mode": "unconfigured",
+                "handle": norm,
+                "error": "Не задан INSTAGRAM_ACCESS_TOKEN (работает ручной импорт прайса/скриншота)",
+            }
+        mode = "direct_id" if norm.isdigit() else ("business_discovery" if self.own_business_id else "missing_own_id")
+        try:
+            posts = self.fetch_media(norm, limit=5)
+            return {
+                "ok": True,
+                "mode": mode,
+                "handle": norm,
+                "posts_sample": len(posts),
+                "error": "",
+            }
+        except (ConnectorUnavailable, ConnectorRateLimited) as exc:
+            return {"ok": False, "mode": mode, "handle": norm, "posts_sample": 0, "error": str(exc)}
 
     def _fetch_edge(self, handle: str, edge: str, content_type: str, limit: int) -> List[FetchedPost]:
         if not self.access_token:
@@ -304,8 +380,8 @@ class InstagramConnector:
         user_id = normalize_handle(self.platform, handle)
         if not user_id.isdigit():
             raise ConnectorUnavailable(
-                "Instagram: нужен числовой Business ID аккаунта (Graph API не ищет по @handle)")
-        fields = "id,caption,media_url,media_type,timestamp,permalink"
+                "Instagram: нужен числовой Business ID аккаунта или INSTAGRAM_OWN_BUSINESS_ID для Business Discovery")
+        fields = "id,caption,media_url,media_type,timestamp,permalink,children{id,media_type,media_url}"
         url = (f"{self.base_url}/{user_id}/{edge}"
                f"?fields={fields}&limit={int(limit)}&access_token={self.access_token}")
         response = self._get(url, headers=DEFAULT_HEADERS, timeout=20)
@@ -370,17 +446,27 @@ def build_connector(platform: str, http_get: Optional[Callable[..., Any]] = None
 
 
 def posts_to_observations(posts: List[FetchedPost], source: SocialSource) -> List[ContentObservation]:
-    """Превращает посты коннектора в ContentObservation с детерминированными id.
+    """Превращает посты коннектора в ContentObservation с детерминированными id и content_hash."""
+    from datetime import datetime, timedelta, timezone
+    from domain.instagram_price_parser import compute_post_content_hash
 
-    observed_at — момент сбора: для сторис от него отсчитывается TTL 24 часа
-    (ContentObservation.__post_init__), поэтому повторный сбор продлевает жизнь сторис,
-    а старые записи удаляет retention.
-    """
     now = utc_now_iso()
     observations: List[ContentObservation] = []
     for post in posts:
         platform = post.platform or source.platform
         handle = post.channel_handle or source.handle
+        content_hash = compute_post_content_hash(post.text, post.media_urls)
+        # Для постов Instagram с известной датой публикации задаём автоматический TTL (7 дней),
+        # чтобы устаревшие прайсы не висели вечно (IG-04).
+        expires_at = None
+        if platform == SocialPlatform.INSTAGRAM and post.content_type == ContentType.POST and post.published_at:
+            try:
+                pub_dt = datetime.fromisoformat(post.published_at)
+                if pub_dt.tzinfo is None:
+                    pub_dt = pub_dt.replace(tzinfo=timezone.utc)
+                expires_at = (pub_dt + timedelta(days=7)).isoformat()
+            except ValueError:
+                expires_at = None
         observations.append(ContentObservation(
             id=observation_id(platform, handle, post.post_id),
             seller_id=source.seller_id,
@@ -391,12 +477,14 @@ def posts_to_observations(posts: List[FetchedPost], source: SocialSource) -> Lis
             media_urls=list(post.media_urls),
             published_at=post.published_at,
             observed_at=now,
+            expires_at=expires_at,
             raw_metadata={
                 "platform": platform,
                 "handle": handle,
                 "post_url": post.post_url or (f"https://t.me/{handle}/{post.post_id}"
                                               if platform == SocialPlatform.TELEGRAM else ""),
                 "source_id": source.id,
+                "content_hash": content_hash,
             },
         ))
     return observations

@@ -1,0 +1,564 @@
+"""Универсальный парсер многострочных прайс-листов из публикаций Instagram (IG-02, v6.99.0).
+
+Назначение:
+- Разбирает реальные многострочные прайсы магазинов Казахстана (русский и казахский языки),
+  включая несколько товарных блоков в одной публикации с наследованием модели из заголовка.
+- Извлекает и нормализует:
+  - модель / заголовок блока;
+  - объём памяти (64GB..2TB, RAM/ROM 12/256GB);
+  - цвета и группы цветов (Black / White / Desert, «все цвета», «барлық түстер»);
+  - конфигурацию SIM (eSIM, SIM+eSIM, 2 SIM / Dual SIM);
+  - регион / комплектацию (LL/A, KH/A, HK, JP, Global, ЕАС, с коробкой / без коробки);
+  - состояние (NEW, USED, OPEN_BOX, REFURBISHED);
+  - цену и старую цену в KZT (пробелы, точки, суффикс «к/k», валюты ₸/тг/тенге/теңге,
+    а также «голые» цены после тире в строках прайс-блока).
+- Исключает ложные цены (телефоны +7/8..., годы 2020–2029, память 128/256/512, адреса, артикулы).
+- Предоставляет детерминированный `compute_post_content_hash()` для обнаружения правок поста
+  и опциональный fallback на локальный ИИ с жёсткой проверкой, что каждая цена подтверждена
+  числом из исходного текста (анти-галлюцинация).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
+from domain.models import Availability, Condition
+from domain.query_parser import KZ_CITIES_MAP
+
+
+@dataclass
+class InstagramPriceItem:
+    """Одна распознанная позиция из публикации Instagram."""
+
+    title: str
+    price: float
+    old_price: Optional[float] = None
+    model_header: str = ""
+    storage: Optional[str] = None
+    ram: Optional[str] = None
+    color: Optional[str] = None
+    sim_config: Optional[str] = None
+    region_or_kit: Optional[str] = None
+    condition: str = Condition.NEW
+    city: str = "Все"
+    availability: str = Availability.IN_STOCK
+    confidence: float = 0.85
+    raw_line: str = ""
+    source_kind: str = "rules"  # "rules" | "ai_fallback"
+
+    def variant_key(self) -> str:
+        """Стабильный ключ комплектации, чтобы разные SIM/память/цвета не смешивались."""
+        parts = [
+            re.sub(r"[^a-zа-яё0-9]+", "_", self.title.lower()).strip("_")[:64],
+            (self.storage or "").lower(),
+            (self.sim_config or "").lower(),
+            (self.region_or_kit or "").lower(),
+            (self.condition or Condition.NEW).lower(),
+        ]
+        return "|".join(p for p in parts if p)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+def compute_post_content_hash(text: str, media_urls: Optional[Iterable[str]] = None) -> str:
+    """Детерминированный SHA-256 содержимого поста для отслеживания правок текста и медиа."""
+    norm_text = " ".join((text or "").split()).strip()
+    norm_media = sorted(str(u).strip() for u in (media_urls or ()) if u and str(u).strip())
+    payload = f"{norm_text}\n---\n" + "\n".join(norm_media)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+# ===== Паттерны очистки, валют, памяти, SIM, цветов, состояний (RU + KZ) =====
+
+_PHONE_RE = re.compile(r"(?:\+?7|8)[\s\-()]*7\d{2}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}")
+_URL_RE = re.compile(r"https?://\S+|www\.\S+", re.I)
+_HANDLE_OR_TAG_RE = re.compile(r"(?:^|\s)[@#][a-zа-яё0-9._-]+", re.I)
+
+# Строки контактов, адресов, доставки, рассрочки (не являются заголовками моделей или товарами)
+_NON_PRODUCT_LINE_RE = re.compile(
+    r"(?i)(?:whatsapp|ватсап|вацап|direct|директ|инстаграм|instagram|telegram|телеграм|"
+    r"адрес|мекен[- ]?жай|ул\.|улица|проспект|пр\.|көшесі|тд\b|трц\b|этаж|бутик|офис|"
+    r"доставка|жеткізу|самовывоз|график\s+работы|режим\s+работы|жұмыс\s+уақыты|"
+    r"рассрочка|бөліп\s+төлеу|кредит|kaspi\s*(?:red|gold|qr|pay|0-0-12|0-0-24)|"
+    r"гарантия|кепілдік|звоните|пишите|хабарласыңыз|тапсырыс|заказ\s+в|"
+    r"подписывайтесь|тіркеліңіз|обмен\s+и\s+возврат|trade[- ]?in)"
+)
+
+# Строки-заголовки модели (без цены, содержат узнаваемый бренд/линейку или тип устройства)
+_HEADER_BRAND_OR_TYPE_RE = re.compile(
+    r"(?i)\b(?:"
+    r"iphone|айфон|ipad|айпад|macbook|макбук|airpods|apple\s*watch|imac|mac\s*mini|"
+    r"samsung|galaxy|xiaomi|redmi|poco|huawei|honor|realme|oppo|vivo|oneplus|google\s*pixel|pixel|nothing\s*phone|"
+    r"sony|playstation|ps\s*5|ps\s*4|xbox|nintendo\s*switch|steam\s*deck|"
+    r"dyson|дайсон|roborock|dreame|yandex|яндекс\s*станция|алиса|jbl|marshall|garmin|"
+    r"asus|lenovo|acer|hp|msi|dell|lg|bosch|tefal|philips|canon|nikon|gopro|dji|"
+    r"смартфон|ноутбук|планшет|наушник|телевизор|пылесос|часы|приставка|фен|стайлер|"
+    r"телефондар|смартфондар|ноутбуктер|сағаттар"
+    r")\b"
+)
+
+# Память: 12/256GB, 8/256, 256GB, 512 гб, 1TB, 2 ТБ, 256 (в контексте смартфона/ноутбука)
+_RAM_ROM_RE = re.compile(r"\b(4|6|8|12|16|18|24|32|36|48|64)\s*/\s*(64|128|256|512|1024|2048)\s*(?:gb|гб|tb|тб)?\b", re.I)
+_STORAGE_EXPLICIT_RE = re.compile(r"\b(32|64|128|256|512)\s*(?:gb|гб)\b|\b([124])\s*(?:tb|тб)\b", re.I)
+_STORAGE_BARE_START_RE = re.compile(r"^(?:[-•*▪️▫️🔹🔸✅⚡🔥📱💻⌚🎧\s]*)(64|128|256|512|1024)(?=\s*(?:gb|гб|\b))", re.I)
+
+# SIM / eSIM конфигурации (строгий порядок: сначала комбинированные!)
+_SIM_PATTERNS: Tuple[Tuple[re.Pattern, str], ...] = (
+    (re.compile(r"(?i)\b(?:2\s*esim|dual\s*esim|esim\s*\+\s*esim|только\s*esim|only\s*esim)\b"), "eSIM"),
+    (re.compile(r"(?i)\b(?:sim\s*\+\s*esim|esim\s*\+\s*sim|nano[- ]?sim\s*\+\s*esim|1\s*sim\s*\+\s*esim|физ\.?\s*sim\s*\+\s*esim)\b"), "SIM+eSIM"),
+    (re.compile(r"(?i)\b(?:2\s*(?:физ\.?\s*)?sim|dual\s*sim|2\s*сим|две\s*сим|екі\s*сим|sim\s*\+\s*sim)\b"), "2 SIM"),
+    (re.compile(r"(?i)\b(?:esim|есим|e-sim)\b"), "eSIM"),
+    (re.compile(r"(?i)\b(?:1\s*sim|nano[- ]?sim|физ\.?\s*sim)\b"), "SIM"),
+)
+
+# Региональные коды / комплектация
+_REGION_KIT_RE = re.compile(
+    r"(?i)\b(ll/a|kh/a|jp/a|za/a|zp/a|ch/a|hn/a|ru/a|kz|global|глобал|еас|eac|ростест|рст|"
+    r"китай|япония|америка|сша|корея|оаэ|дубай|индия|европа|"
+    r"без\s+коробки|полный\s+комплект|толық\s+жинақ|в\s+коробке|с\s+коробкой)\b"
+)
+
+# Цвета и группы цветов (EN + RU + KZ)
+_COLOR_GROUP_RE = re.compile(
+    r"(?i)\b(?:все\s+цвета|любой\s+цвет|в\s+ассортименте|барлық\s+түстер|түстері\s+бар|all\s+colors)\b"
+)
+_COLOR_WORDS_RE = re.compile(
+    r"(?i)\b(?:"
+    r"desert\s+titanium|natural\s+titanium|black\s+titanium|white\s+titanium|blue\s+titanium|"
+    r"titanium\s+(?:black|gray|grey|silver|blue|white|violet|yellow|jade|pink|gold)|"
+    r"space\s+(?:gray|grey|black)|midnight|starlight|ultramarine|teal|pink|silver|gold|graphite|sierra\s+blue|"
+    r"alpine\s+green|deep\s+purple|sky\s+blue|cosmic\s+orange|sage|lavender|mist\s+blue|"
+    r"desert|natural|black|white|blue|green|red|yellow|purple|violet|gray|grey|orange|beige|cream|bronze|mint|"
+    r"ч[её]рн(?:ый|ая|ое|ые)|бел(?:ый|ая|ое|ые)|син(?:ий|яя|ее|ие)|голуб(?:ой|ая|ое)|"
+    r"зел[её]н(?:ый|ая|ое)|красн(?:ый|ая|ое)|розов(?:ый|ая|ое)|золотист(?:ый|ая)|золот(?:ой|ая)|"
+    r"серебрист(?:ый|ая)|сер(?:ый|ая|ое)|фиолетов(?:ый|ая)|титан(?:овый|овая)?|песочн(?:ый|ая)|"
+    r"натуральн(?:ый|ая)|графит(?:овый)?|бежев(?:ый|ая)|оранжев(?:ый|ая)|ж[её]лт(?:ый|ая)|"
+    r"қара|ақ|көк|жасыл|қызыл|алтын|күміс|сұр|қызғылт|күлгін|сары"
+    r")\b"
+)
+
+# Состояния товара (RU + KZ + EN)
+_COND_REFURB_RE = re.compile(r"(?i)\b(?:восстановленн\w*|refurbished|refurb|как\s+новый\s+после\s+сц|после\s+ремонта|қалпына\s+келтірілген)\b")
+_COND_OPEN_BOX_RE = re.compile(r"(?i)\b(?:витринн\w*|витрина|open[- ]?box|распечатан\w*|вскрыт\w*\s+коробк\w*|уценк\w*|уцен[её]нн\w*|демо[- ]?образ\w*|активирован\w*)\b")
+_COND_USED_RE = re.compile(r"(?i)\b(?:б/у|б\.у\.|бу\b|used|с\s+пробегом|состояние\s+\d+/\d+|акб\s*\d{2}%|батарея\s*\d{2}%|қолданылған|ұсталған)\b")
+_COND_NEW_RE = re.compile(r"(?i)\b(?:нов(?:ый|ая|ое|ые)|запечатан\w*|не\s+активирован\w*|new|sealed|жаңа)\b")
+
+# Ценовые паттерны
+_CURRENCY_RE = re.compile(r"[ \u00a0]*(?:тенге|теңге|тг\.?|₸|kzt|т\b)", re.I)
+_PRICE_KW_BEFORE_RE = re.compile(r"(?:цена|стоимость|прайс|бағасы|баға|от)\s*[:\-–—]?\s*$", re.I)
+_DASH_BEFORE_RE = re.compile(r"(?:[-–—:=→]|->)\s*$")
+_DISCOUNT_MARKER_RE = re.compile(r"(?:→|->|—>|вместо|было|стало|скидка|старая\s+цена|новая\s+цена|жеңілдік)", re.I)
+
+# Числовые прогоны: «645 000», «645.000», «1 299 000», «645000»
+_NUM_RUN_RE = re.compile(r"(?<!\d)(\d{1,3}(?:[ \u00a0.]\d{3})+|\d{4,8})(?!\d)")
+_K_PRICE_RE = re.compile(r"(?<!\d)(\d{1,4}(?:[.,]\d)?)[ \u00a0]*[кk](?![a-zа-яё0-9])", re.I)
+
+# Эмодзи / маркеры списка в начале строки (не трогаем числа памяти «256GB», «12/256GB», «1TB»)
+_LEADING_BULLET_RE = re.compile(
+    r"^(?:\s*(?:\d{1,2}[.)]\s+|[\-–—•*·▪▫◦●○◆◇▸▹►▶✔✅☑🔥⚡💥💎📱💻⌚🎧🎮📷🖥📺✨⭐️🌟📍🔴🟢🔵🟡🟠🟣⚫️⚪️]+\s*))+"
+)
+
+# Диапазон допустимых цен в тенге для товарного каталога (защита от 128, 256, 2025, телефонов)
+MIN_VALID_PRICE_KZT = 1_500.0
+MAX_VALID_PRICE_KZT = 50_000_000.0
+
+
+def _mask_non_prices(line: str) -> str:
+    """Маскирует телефоны, URL, память, годы (2020–2029) и проценты, сохраняя индексы строки."""
+    out = _PHONE_RE.sub(lambda m: "X" * len(m.group(0)), line)
+    out = _URL_RE.sub(lambda m: "X" * len(m.group(0)), out)
+    out = _RAM_ROM_RE.sub(lambda m: "X" * len(m.group(0)), out)
+    out = _STORAGE_EXPLICIT_RE.sub(lambda m: "X" * len(m.group(0)), out)
+    # Маскируем годы (2020..2029) и модельные коды с цифрами (A2681, S25, 16 Pro)
+    out = re.sub(r"\b202\d\b", lambda m: "X" * len(m.group(0)), out)
+    out = re.sub(r"\b\d{1,3}\s*%", lambda m: "X" * len(m.group(0)), out)
+    return out
+
+
+def _detect_condition(text: str, default: str = Condition.NEW) -> str:
+    if _COND_REFURB_RE.search(text):
+        return Condition.REFURBISHED
+    if _COND_OPEN_BOX_RE.search(text):
+        return Condition.OPEN_BOX
+    if _COND_USED_RE.search(text):
+        return Condition.USED
+    if _COND_NEW_RE.search(text):
+        return Condition.NEW
+    return default
+
+
+def _detect_city(text: str, default: str = "Все") -> str:
+    low = (text or "").lower()
+    for variant, canonical in KZ_CITIES_MAP.items():
+        if re.search(r"\b" + re.escape(variant) + r"\b", low):
+            return canonical
+    return default
+
+
+def _extract_sim_config(text: str) -> Optional[str]:
+    for rx, label in _SIM_PATTERNS:
+        if rx.search(text):
+            return label
+    return None
+
+
+def _extract_storage_and_ram(text: str) -> Tuple[Optional[str], Optional[str]]:
+    m_rr = _RAM_ROM_RE.search(text)
+    if m_rr:
+        ram_gb = int(m_rr.group(1))
+        rom_gb = int(m_rr.group(2))
+        rom_str = f"{rom_gb // 1024}TB" if rom_gb >= 1024 and rom_gb % 1024 == 0 else f"{rom_gb}GB"
+        return rom_str, f"{ram_gb}GB"
+
+    m_st = _STORAGE_EXPLICIT_RE.search(text)
+    if m_st:
+        if m_st.group(1):
+            return f"{int(m_st.group(1))}GB", None
+        if m_st.group(2):
+            return f"{int(m_st.group(2))}TB", None
+
+    m_bare = _STORAGE_BARE_START_RE.search(text)
+    if m_bare:
+        val = int(m_bare.group(1))
+        return (f"{val // 1024}TB" if val == 1024 else f"{val}GB"), None
+    return None, None
+
+
+def _extract_colors(text: str) -> Optional[str]:
+    if _COLOR_GROUP_RE.search(text):
+        return "Все цвета"
+    found: List[str] = []
+    seen = set()
+    for m in _COLOR_WORDS_RE.finditer(text):
+        raw = " ".join(m.group(0).strip().split())
+        key = raw.casefold()
+        if key not in seen:
+            seen.add(key)
+            found.append(raw)
+    if not found:
+        return None
+    return " / ".join(found[:5])
+
+
+def _extract_region_or_kit(text: str) -> Optional[str]:
+    found: List[str] = []
+    seen = set()
+    for m in _REGION_KIT_RE.finditer(text):
+        val = " ".join(m.group(1).strip().split())
+        key = val.casefold()
+        if key not in seen:
+            seen.add(key)
+            found.append(val.upper() if "/" in val or len(val) <= 3 else val)
+    return ", ".join(found[:3]) if found else None
+
+
+def _extract_prices_from_line(line: str, in_price_block: bool = False) -> List[Tuple[float, int, int]]:
+    """Извлекает цены (value, start, end) в координатах исходной строки."""
+    masked = _mask_non_prices(line)
+    entries: List[Tuple[float, int, int]] = []
+
+    for m in _NUM_RUN_RE.finditer(masked):
+        raw = m.group(1)
+        before = masked[:m.start()]
+        after = masked[m.end():]
+        has_currency = bool(_CURRENCY_RE.match(after))
+        has_kw = bool(_PRICE_KW_BEFORE_RE.search(before))
+        has_dash = bool(_DASH_BEFORE_RE.search(before))
+        has_separator = (" " in raw or "\u00a0" in raw or "." in raw)
+        # Разрешаем «голую» цену без валюты только если она стоит после тире/двоеточия
+        # и либо имеет разделитель тысяч («645 000», «645.000»), либо мы внутри прайс-блока и число >= 10 000
+        raw_digits = re.sub(r"[ \u00a0.]", "", raw)
+        try:
+            val = float(raw_digits)
+        except ValueError:
+            continue
+        if not (MIN_VALID_PRICE_KZT <= val <= MAX_VALID_PRICE_KZT):
+            continue
+        # Защита от модельных чисел вроде 4060 / 4090 / 7800 без валюты и без разделителя
+        if not has_currency and not has_kw:
+            if not (has_dash and (has_separator or (in_price_block and val >= 10_000 and val % 100 == 0))):
+                continue
+        entries.append((val, m.start(1), m.end(1)))
+
+    for m in _K_PRICE_RE.finditer(masked):
+        try:
+            val = float(m.group(1).replace(",", ".")) * 1000.0
+        except ValueError:
+            continue
+        if MIN_VALID_PRICE_KZT <= val <= MAX_VALID_PRICE_KZT:
+            entries.append((val, m.start(1), m.end()))
+
+    # Если строка содержит маркер скидки («было X → стало Y»), допускаем пару чисел с разделителями
+    if len(entries) < 2 and _DISCOUNT_MARKER_RE.search(masked):
+        pair_entries: List[Tuple[float, int, int]] = []
+        for m in _NUM_RUN_RE.finditer(masked):
+            raw_digits = re.sub(r"[ \u00a0.]", "", m.group(1))
+            try:
+                val = float(raw_digits)
+            except ValueError:
+                continue
+            if MIN_VALID_PRICE_KZT <= val <= MAX_VALID_PRICE_KZT:
+                pair_entries.append((val, m.start(1), m.end(1)))
+        if len(pair_entries) >= 2:
+            entries = pair_entries[-2:]
+
+    entries.sort(key=lambda e: e[1])
+    deduped: List[Tuple[float, int, int]] = []
+    for e in entries:
+        if deduped and e[1] < deduped[-1][2]:
+            continue
+        deduped.append(e)
+    return deduped
+
+
+def _clean_header_text(line: str) -> str:
+    text = _URL_RE.sub("", line)
+    text = _HANDLE_OR_TAG_RE.sub("", text)
+    text = _LEADING_BULLET_RE.sub("", text)
+    # Убираем служебные слова в скобках в конце заголовка (но состояние/SIM прочитаем отдельно)
+    text = re.sub(r"[:\-–—•·\s]+$", "", text).strip()
+    # Убираем декоративные эмодзи в конце строки
+    text = re.sub(r"[\s🔥⚡💥💎📱💻⌚🎧🎮📷🖥📺✨⭐️🌟📍✅☑️👇⬇️]+$", "", text).strip()
+    return " ".join(text.split())
+
+
+def _is_model_header_line(line: str) -> bool:
+    """True, если строка без цены является заголовком блока модели («🔥 iPhone 16 Pro Max»)."""
+    if not line or len(line) > 110:
+        return False
+    if line.startswith("#") or _NON_PRODUCT_LINE_RE.search(line):
+        return False
+    if _PHONE_RE.search(line) or _URL_RE.search(line):
+        return False
+    cleaned = _clean_header_text(line)
+    if len(cleaned) < 3:
+        return False
+    return bool(_HEADER_BRAND_OR_TYPE_RE.search(cleaned))
+
+
+def _strip_condition_and_sim_from_header(header: str) -> str:
+    """Оставляет чистое имя модели из заголовка блока без «(новые, запечатанные)»."""
+    h = re.sub(r"\([^)]*(?:нов|запечат|б/у|бу|витрин|уценк|гарант|наличи|жаңа)[^)]*\)", "", header, flags=re.I)
+    h = re.sub(r"\b(?:в\s+наличии|қолда\s+бар|прайс[- ]?лист|прайс|актуальные\s+цены|цены\s+на|бағалар)\b", "", h, flags=re.I)
+    return " ".join(h.split()).strip(" :-–—•·,")
+
+
+class InstagramPriceParser:
+    """Универсальный детерминированный парсер многострочных прайсов Instagram (RU + KZ)."""
+
+    @classmethod
+    def parse(
+        cls,
+        text: str,
+        *,
+        default_city: str = "Все",
+        default_condition: str = Condition.NEW,
+    ) -> List[InstagramPriceItem]:
+        if not text or not text.strip():
+            return []
+
+        raw_lines = [ln.strip() for ln in text.splitlines()]
+        post_city = _detect_city(text, default=default_city)
+        post_condition = _detect_condition(text, default=default_condition)
+
+        current_header = ""
+        current_header_cond = post_condition
+        current_header_sim: Optional[str] = None
+        current_header_region: Optional[str] = None
+        items: List[InstagramPriceItem] = []
+
+        for raw_line in raw_lines:
+            if not raw_line:
+                continue
+            if raw_line.startswith("#") or _NON_PRODUCT_LINE_RE.search(raw_line):
+                # Служебный блок контактов/доставки завершает текущий модельный блок
+                if _PHONE_RE.search(raw_line):
+                    current_header = ""
+                continue
+
+            prices = _extract_prices_from_line(raw_line, in_price_block=bool(current_header))
+            if not prices:
+                if _is_model_header_line(raw_line):
+                    raw_hdr = _clean_header_text(raw_line)
+                    current_header = _strip_condition_and_sim_from_header(raw_hdr)
+                    current_header_cond = _detect_condition(raw_hdr, default=post_condition)
+                    current_header_sim = _extract_sim_config(raw_hdr)
+                    current_header_region = _extract_region_or_kit(raw_hdr)
+                continue
+
+            # Извлекаем цену и старую цену (без ложных скидок: old_price строго > price)
+            if len(prices) >= 2:
+                first_p, last_p = prices[0][0], prices[-1][0]
+                if first_p > last_p and _DISCOUNT_MARKER_RE.search(raw_line):
+                    price, old_price = last_p, first_p
+                else:
+                    price, old_price = first_p, None
+            else:
+                price, old_price = prices[0][0], None
+
+            # Левая часть строки до первой цены
+            left = raw_line[:prices[0][1]].strip()
+            left = re.sub(
+                r"(?:цена|стоимость|бағасы|баға|было|стало|старая\s+цена|новая\s+цена|от)\s*[:\-–—]*\s*$",
+                "",
+                left,
+                flags=re.I,
+            ).strip()
+            left = _LEADING_BULLET_RE.sub("", left).strip(" :-–—•*·,")
+            # Убираем хвостовые эмодзи
+            left = re.sub(r"[\s🔥⚡💥💎📱💻⌚🎧🎮📷🖥📺✨⭐️🌟📍✅☑️]+$", "", left).strip()
+
+            storage, ram = _extract_storage_and_ram(left)
+            sim_cfg = _extract_sim_config(left) or current_header_sim
+            region_kit = _extract_region_or_kit(left) or current_header_region
+            color = _extract_colors(left)
+            line_cond = _detect_condition(left, default=current_header_cond)
+            line_city = _detect_city(left, default=post_city)
+
+            # Определяем, содержит ли сама строка название модели или наследует заголовок блока
+            has_own_model = bool(_HEADER_BRAND_OR_TYPE_RE.search(left))
+            if has_own_model:
+                full_title = left
+                used_header = ""
+            elif current_header:
+                # Наследуем модель из заголовка блока + уточнения этой строки (память, SIM, цвет)
+                suffix_parts: List[str] = []
+                if ram and storage:
+                    suffix_parts.append(f"{ram}/{storage}")
+                elif storage:
+                    suffix_parts.append(storage)
+                if sim_cfg and sim_cfg.lower() not in current_header.lower():
+                    suffix_parts.append(sim_cfg)
+                if color and color != "Все цвета" and color.lower() not in current_header.lower():
+                    suffix_parts.append(color)
+                elif color == "Все цвета":
+                    suffix_parts.append("Все цвета")
+                if region_kit and region_kit.lower() not in current_header.lower():
+                    suffix_parts.append(region_kit)
+                if not suffix_parts and left:
+                    suffix_parts.append(left)
+                full_title = " ".join([current_header] + suffix_parts).strip()
+                used_header = current_header
+            else:
+                # Нет ни своей модели, ни заголовка блока — пропускаем короткий мусор
+                if len(left) < 4:
+                    continue
+                full_title = left
+                used_header = ""
+
+            if len(full_title) < 4:
+                continue
+
+            items.append(
+                InstagramPriceItem(
+                    title=" ".join(full_title.split()),
+                    price=price,
+                    old_price=old_price,
+                    model_header=used_header,
+                    storage=storage,
+                    ram=ram,
+                    color=color,
+                    sim_config=sim_cfg,
+                    region_or_kit=region_kit,
+                    condition=line_cond,
+                    city=line_city,
+                    availability=Availability.IN_STOCK,
+                    confidence=0.9 if (used_header or has_own_model) else 0.75,
+                    raw_line=raw_line,
+                    source_kind="rules",
+                )
+            )
+
+        # Дедупликация по (variant_key, price) внутри одного поста
+        deduped: List[InstagramPriceItem] = []
+        seen = set()
+        for it in items:
+            key = (it.variant_key(), round(it.price, 2))
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped.append(it)
+        return deduped
+
+
+def _price_grounded_in_text(price: float, text: str) -> bool:
+    """Анти-галлюцинация: проверяет, что извлечённая ИИ цена реально присутствует в тексте поста."""
+    if not (MIN_VALID_PRICE_KZT <= price <= MAX_VALID_PRICE_KZT):
+        return False
+    p_int = int(round(price))
+    digits_only = re.sub(r"[ \u00a0.]", "", text or "")
+    if str(p_int) in digits_only:
+        return True
+    # Проверка формата «645к» / «645k»
+    if p_int % 1000 == 0 and re.search(rf"(?<!\d){p_int // 1000}[ \u00a0]*[кk](?![a-zа-яё0-9])", text or "", re.I):
+        return True
+    return False
+
+
+def parse_with_ai_fallback(
+    text: str,
+    *,
+    default_city: str = "Все",
+    default_condition: str = Condition.NEW,
+    ai_ask: Optional[Callable[[str], Optional[str]]] = None,
+) -> List[InstagramPriceItem]:
+    """Сначала запускает детерминированный парсер; если он не нашёл позиций и передан `ai_ask`,
+    использует локальный ИИ с жёсткой верификацией каждой цены по исходному тексту."""
+    items = InstagramPriceParser.parse(
+        text, default_city=default_city, default_condition=default_condition
+    )
+    if items or ai_ask is None or not (text or "").strip():
+        return items
+
+    prompt = (
+        "Извлеки список товаров и цен в тенге (KZT) из текста поста Instagram-магазина. "
+        "НЕ выдумывай цены и характеристики, которых нет в тексте. "
+        "Верни строго JSON-массив объектов: "
+        '[{"title": "...", "price": 645000, "storage": "256GB", "color": "...", "sim_config": "eSIM", "condition": "NEW"}]. '
+        "Если товаров с ценами нет — верни [].\n\n"
+        f"Текст:\n{text[:3000]}"
+    )
+    raw = ai_ask(prompt)
+    if not raw:
+        return []
+    m = re.search(r"\[.*\]", raw, re.S)
+    if not m:
+        return []
+    try:
+        parsed = json.loads(m.group(0))
+    except ValueError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+
+    verified: List[InstagramPriceItem] = []
+    for row in parsed:
+        if not isinstance(row, dict):
+            continue
+        title = str(row.get("title") or "").strip()
+        try:
+            price = float(row.get("price") or 0)
+        except (TypeError, ValueError):
+            continue
+        if len(title) < 4 or not _price_grounded_in_text(price, text):
+            continue
+        verified.append(
+            InstagramPriceItem(
+                title=title,
+                price=price,
+                storage=(str(row.get("storage") or "").strip() or None),
+                color=(str(row.get("color") or "").strip() or None),
+                sim_config=(str(row.get("sim_config") or "").strip() or None),
+                condition=Condition.normalize(row.get("condition"), default=default_condition),
+                city=_detect_city(text, default=default_city),
+                confidence=0.75,
+                raw_line=title,
+                source_kind="ai_fallback",
+            )
+        )
+    return verified
