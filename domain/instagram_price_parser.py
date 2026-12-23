@@ -630,6 +630,20 @@ class InstagramPriceParser:
                     fallback_left=left,
                 )
                 used_header = current_header
+            elif current_brand_family:
+                # Рекламное вступление без подзаголовка («Друзья, поступление iPhone 18 серии»
+                # + «256GB — 645 000 тг»): модель = семейство + суффиксы строки,
+                # а не одна только память.
+                full_title = _compose_title(
+                    current_brand_family,
+                    ram=ram,
+                    storage=storage,
+                    sim_cfg=sim_cfg,
+                    color=color,
+                    region_kit=region_kit,
+                    fallback_left=left,
+                )
+                used_header = current_brand_family
             else:
                 if len(left) < 4:
                     last_item_can_take_next_color = False

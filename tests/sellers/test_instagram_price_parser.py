@@ -233,6 +233,18 @@ Deep Blue / Cosmic Orange
         self.assertEqual(sum(1 for i in items if i.price == 910000.0), 4)
         self.assertEqual(sum(1 for i in items if i.price == 1140000.0), 3)
 
+    def test_promo_intro_without_subheader_keeps_brand_family(self):
+        """IG-07 регрессия: рекламное вступление без подзаголовка не должно терять модель."""
+        items = InstagramPriceParser.parse(
+            "Друзья, поступление iPhone 18 серии\n256GB — 645 000 тг\n512GB Black — 910 000 ₸"
+        )
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0].title, "iPhone 256GB")
+        self.assertEqual(items[0].price, 645000.0)
+        self.assertEqual(items[0].model_header, "iPhone")
+        self.assertEqual(items[1].title, "iPhone 512GB Black")
+        self.assertEqual(items[1].color, "Black")
+
     def test_ig09_rejects_down_payment_installment_and_monthly_payments(self):
         caption = """
 iPhone 18 Pro 256GB
