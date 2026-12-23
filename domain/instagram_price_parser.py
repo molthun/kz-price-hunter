@@ -620,14 +620,18 @@ class InstagramPriceParser:
             if not raw_line:
                 last_item_can_take_next_color = False
                 continue
+            if _PHONE_RE.search(raw_line):
+                last_item_can_take_next_color = False
+                current_brand_family = None
+                current_header = ""
+                current_section_sim = None
+                current_header_sim = None
+                current_header_storage = None
+                current_header_color = None
+                current_header_region = None
+                continue
             if raw_line.startswith("#") or _NON_PRODUCT_LINE_RE.search(raw_line):
                 last_item_can_take_next_color = False
-                if _PHONE_RE.search(raw_line):
-                    current_header = ""
-                    current_section_sim = None
-                    current_header_sim = None
-                    current_header_storage = None
-                    current_header_color = None
                 continue
 
             prices = _extract_prices_from_line(

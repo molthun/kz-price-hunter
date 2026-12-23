@@ -507,6 +507,35 @@ iPhone 18 Pro
                 self.assertEqual(item.color, exp_col)
                 self.assertEqual(item.price, exp_pr)
 
+    def test_ig14_contact_phone_resets_sim_context_in_all_formats(self):
+        """IG-14: Контактный номер телефона в любом формате сбрасывает контекст SIM для следующего блока."""
+        phone_variants = [
+            "+77001234567",
+            "+7 700 123 45 67",
+            "+7 (700) 123-45-67",
+            "Телефон: +7 700 123-45-67",
+        ]
+        for phone_line in phone_variants:
+            with self.subTest(phone=phone_line):
+                caption = (
+                    "Друзья, поступление iPhone 18 серии:\n"
+                    "SIM+eSIM:\n"
+                    "18 Pro\n"
+                    "256GB — 770 000 тг\n"
+                    f"{phone_line}\n"
+                    "iPhone 18 Pro Max\n"
+                    "512GB — 930 000 тг\n"
+                )
+                items = InstagramPriceParser.parse(caption, default_city="Астана")
+                self.assertEqual(len(items), 2)
+                self.assertEqual(items[0].title, "iPhone 18 Pro 256GB SIM+eSIM")
+                self.assertEqual(items[0].sim_config, "SIM+eSIM")
+                self.assertEqual(items[0].price, 770000.0)
+
+                self.assertEqual(items[1].title, "iPhone 18 Pro Max 512GB")
+                self.assertIsNone(items[1].sim_config)
+                self.assertEqual(items[1].price, 930000.0)
+
 
 class TestInstagramBusinessDiscoveryAndHonestFreshness(unittest.TestCase):
     def test_business_discovery_fetch_carousel_and_check_access(self):
