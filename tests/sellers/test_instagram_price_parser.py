@@ -514,6 +514,14 @@ iPhone 18 Pro
             "+7 700 123 45 67",
             "+7 (700) 123-45-67",
             "Телефон: +7 700 123-45-67",
+            "+77172123456",
+            "+7 (7172) 123-456",
+            "+7 (7172) 12-34-56",
+            "Телефон: +7 (7172) 123-456",
+            "+7 (727) 250-12-34",
+            "8 (7252) 45-67-89",
+            "+7 (7212) 12-34-56",
+            "+7 (71722) 1-23-45",
         ]
         for phone_line in phone_variants:
             with self.subTest(phone=phone_line):
@@ -535,6 +543,22 @@ iPhone 18 Pro
                 self.assertEqual(items[1].title, "iPhone 18 Pro Max 512GB")
                 self.assertIsNone(items[1].sim_config)
                 self.assertEqual(items[1].price, 930000.0)
+
+    def test_ig14_prices_and_skus_not_mistaken_for_phones(self):
+        """IG-14: Цены, диапазоны цен и артикулы не должны ошибочно приниматься за телефоны."""
+        caption = (
+            "iPhone 18 Pro\n"
+            "SIM+eSIM:\n"
+            "256GB (A7700123456) — 770 000 тг\n"
+            "512GB — 77 000 - 850 000 тг\n"
+            "1TB (EAN 4607001234567) — 1 140 000 тг\n"
+        )
+        items = InstagramPriceParser.parse(caption, default_city="Астана")
+        self.assertEqual(len(items), 3)
+        self.assertEqual(items[0].sim_config, "SIM+eSIM")
+        self.assertEqual(items[0].price, 770000.0)
+        self.assertEqual(items[2].sim_config, "SIM+eSIM")
+        self.assertEqual(items[2].price, 1140000.0)
 
 
 class TestInstagramBusinessDiscoveryAndHonestFreshness(unittest.TestCase):

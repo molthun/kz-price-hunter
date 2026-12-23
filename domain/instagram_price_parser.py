@@ -73,7 +73,37 @@ def compute_post_content_hash(text: str, media_urls: Optional[Iterable[str]] = N
 
 # ===== Паттерны очистки, валют, памяти, SIM, цветов, состояний (RU + KZ) =====
 
-_PHONE_RE = re.compile(r"(?:\+?7|8)[\s\-()]*7\d{2}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}")
+_PHONE_RE = re.compile(
+    r"(?<![A-Za-zА-Яа-яЁё\d.])(?:\+?7|8)[\s\-()]*7(?:[\s\-()]*\d){9}(?![A-Za-zА-Яа-яЁё\d])"
+)
+_PRICE_RANGE_IN_PHONE_RE = re.compile(r"000\s*[-–—]\s*\d")
+_PHONE_TRAILING_CURRENCY_RE = re.compile(r"^\s*(?:тенге|теңге|тг\.?|₸|kzt)\b", re.I)
+
+
+def _is_valid_phone_match(line: str, m: re.Match) -> bool:
+    seg = m.group(0)
+    if _PRICE_RANGE_IN_PHONE_RE.search(seg):
+        return False
+    if _PHONE_TRAILING_CURRENCY_RE.match(line[m.end():]):
+        return False
+    if seg.startswith("7") and not seg.startswith("+7") and " - " in seg:
+        return False
+    return True
+
+
+def _contains_phone_number(line: str) -> bool:
+    """Универсально распознаёт мобильные и городские номера Казахстана (11 цифр: +7/8 + 7xxxxxxxxx),
+    не путая их с ценами, диапазонами цен и артикулами."""
+    if not line:
+        return False
+    return any(_is_valid_phone_match(line, m) for m in _PHONE_RE.finditer(line))
+
+
+def _mask_phones(line: str) -> str:
+    return _PHONE_RE.sub(
+        lambda m: ("X" * len(m.group(0))) if _is_valid_phone_match(line, m) else m.group(0),
+        line,
+    )
 _URL_RE = re.compile(r"https?://\S+|www\.\S+", re.I)
 _HANDLE_OR_TAG_RE = re.compile(r"(?:^|\s)[@#][a-zа-яё0-9._-]+", re.I)
 
@@ -264,7 +294,7 @@ MAX_VALID_PRICE_KZT = 50_000_000.0
 
 def _mask_non_prices(line: str) -> str:
     """Маскирует телефоны, URL, память, годы (2020–2029) и проценты, сохраняя индексы строки."""
-    out = _PHONE_RE.sub(lambda m: "X" * len(m.group(0)), line)
+    out = _mask_phones(line)
     out = _URL_RE.sub(lambda m: "X" * len(m.group(0)), out)
     out = _RAM_ROM_RE.sub(lambda m: "X" * len(m.group(0)), out)
     out = _STORAGE_EXPLICIT_RE.sub(lambda m: "X" * len(m.group(0)), out)
@@ -620,7 +650,7 @@ class InstagramPriceParser:
             if not raw_line:
                 last_item_can_take_next_color = False
                 continue
-            if _PHONE_RE.search(raw_line):
+            if _contains_phone_number(raw_line):
                 last_item_can_take_next_color = False
                 current_brand_family = None
                 current_header = ""
@@ -639,7 +669,7 @@ class InstagramPriceParser:
             )
             if not prices:
                 cleaned = _clean_header_text(raw_line)
-                if not cleaned or _PHONE_RE.search(raw_line) or _URL_RE.search(raw_line):
+                if not cleaned or _contains_phone_number(raw_line) or _URL_RE.search(raw_line):
                     last_item_can_take_next_color = False
                     continue
 
