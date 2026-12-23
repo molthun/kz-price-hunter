@@ -608,6 +608,7 @@ class InstagramPriceParser:
         current_brand_family: Optional[str] = None
         current_header = ""
         current_header_cond = post_condition
+        current_section_sim: Optional[str] = None
         current_header_sim: Optional[str] = None
         current_header_storage: Optional[str] = None
         current_header_color: Optional[str] = None
@@ -623,6 +624,7 @@ class InstagramPriceParser:
                 last_item_can_take_next_color = False
                 if _PHONE_RE.search(raw_line):
                     current_header = ""
+                    current_section_sim = None
                     current_header_sim = None
                     current_header_storage = None
                     current_header_color = None
@@ -656,10 +658,11 @@ class InstagramPriceParser:
 
                 last_item_can_take_next_color = False
 
-                # 2. Подзаголовок только SIM / память («eSIM:», «SIM+eSIM», «256GB:»)
+                # 2. Подзаголовок только SIM / память («eSIM:», «SIM+eSIM», «С поддержкой физической сим-карты+e-sim...»)
                 sub_sim, sub_storage = _is_sim_or_storage_subheader(cleaned)
                 if sub_sim or sub_storage:
                     if sub_sim:
+                        current_section_sim = sub_sim
                         current_header_sim = sub_sim
                     if sub_storage:
                         current_header_storage = sub_storage
@@ -670,6 +673,9 @@ class InstagramPriceParser:
                 if _PROMO_INTRO_RE.search(cleaned):
                     fam = _detect_brand_family(cleaned)
                     if fam:
+                        if current_brand_family and fam != current_brand_family:
+                            current_section_sim = None
+                            current_header_sim = None
                         current_brand_family = fam
                     continue
 
@@ -681,9 +687,14 @@ class InstagramPriceParser:
                         fam = "iPhone"
                     elif not fam and re.match(r"^(?:s2\d|z\s*(?:fold|flip)|tab\s*[as]\d+)", stripped_hdr, re.I):
                         fam = "Samsung Galaxy"
+                    if fam and current_brand_family and fam != current_brand_family:
+                        current_section_sim = None
+                    if fam:
+                        current_brand_family = fam
                     current_header = f"{fam} {stripped_hdr}".strip() if fam else stripped_hdr
                     current_header_cond = _detect_condition(cleaned, default=post_condition)
-                    current_header_sim = _extract_sim_config(cleaned)
+                    # IG-14: сохраняем SIM-контекст секции при переходе к модели (18 Pro → 18 Pro Max)
+                    current_header_sim = _extract_sim_config(cleaned) or current_section_sim
                     current_header_storage, _ = _extract_storage_and_ram(cleaned)
                     current_header_color = _extract_colors(cleaned)
                     current_header_region = _extract_region_or_kit(cleaned)
@@ -692,11 +703,16 @@ class InstagramPriceParser:
                 # 5. Полный заголовок модели («🔥 iPhone 16 Pro Max (новые)», «📱 Samsung Galaxy S25 Ultra»)
                 if len(cleaned) <= 110 and _HEADER_BRAND_OR_TYPE_RE.search(cleaned):
                     fam = _detect_brand_family(cleaned)
+                    # IG-14: сбрасываем SIM-секцию при переходе к независимому товарному блоку/бренду
+                    if fam != current_brand_family or fam is None:
+                        current_section_sim = None
                     if fam:
                         current_brand_family = fam
+                    else:
+                        current_brand_family = None
                     current_header = stripped_hdr
                     current_header_cond = _detect_condition(cleaned, default=post_condition)
-                    current_header_sim = _extract_sim_config(cleaned)
+                    current_header_sim = _extract_sim_config(cleaned) or current_section_sim
                     current_header_storage, _ = _extract_storage_and_ram(cleaned)
                     current_header_color = _extract_colors(cleaned)
                     current_header_region = _extract_region_or_kit(cleaned)
