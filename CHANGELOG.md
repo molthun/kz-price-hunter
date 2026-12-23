@@ -3,6 +3,11 @@
 Все значимые изменения проекта документируются в этом файле.
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/), проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [6.98.1] - 2026-12-23
+
+### Для пользователей
+- 🔒 **P0-1 закрыт (`HTTP → 301 HTTPS`):** в `canonical_host_redirect_middleware` добавлен автоматический `301 Moved Permanently` при `X-Forwarded-Proto: http` на канонический `https://` `PUBLIC_ORIGIN` (в связке с HTTP:80 правилом обратного прокси Synology).
+
 ## [6.98.0] - 2026-12-23
 
 ### Для пользователей

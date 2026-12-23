@@ -8524,16 +8524,25 @@ async def canonical_host_redirect_middleware(request: web.Request, handler):
     from urllib.parse import urlparse
 
     redirect_hosts = getattr(cfg_mod, "CANONICAL_REDIRECT_HOSTS", ()) or ()
-    if not redirect_hosts or request.method not in ("GET", "HEAD"):
+    if request.method not in ("GET", "HEAD"):
         return await handler(request)
 
     target_origin = auth_mod.normalized_origin(getattr(cfg_mod, "PUBLIC_ORIGIN", "") or "")
     if not target_origin:
         return await handler(request)
 
-    target_host = (urlparse(target_origin).hostname or "").strip().lower()
+    parsed_target = urlparse(target_origin)
+    target_host = (parsed_target.hostname or "").strip().lower()
+    target_scheme = (parsed_target.scheme or "").strip().lower()
     req_host = _extract_request_hostname(request)
-    if not req_host or not target_host or req_host == target_host:
+    if not req_host or not target_host:
+        return await handler(request)
+
+    if req_host == target_host:
+        fwd_proto = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        if target_scheme == "https" and fwd_proto == "http":
+            location = _build_canonical_redirect_url(request, target_origin)
+            raise web.HTTPMovedPermanently(location=location, headers={"Vary": "X-Forwarded-Proto"})
         return await handler(request)
 
     if req_host in redirect_hosts:
