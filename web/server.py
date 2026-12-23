@@ -3743,35 +3743,67 @@ async def admin_seller_channel_fetch_now_handler(request):
     return web.json_response(res, status=200 if res.get("ok") else 400)
 
 
-@routes.post("/api/v2/admin/instagram/check")
+@routes.post("/api/v2/admin/telegram/check")
 @require_admin
-async def admin_instagram_check_handler(request):
-    """IG-05: проверяет доступность Instagram-аккаунта через официальный Graph API без записи в БД."""
+async def admin_telegram_check_handler(request):
+    """TG-05: проверяет доступность публичного Telegram-канала без записи в БД."""
     try:
         body = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "Некорректный JSON"}, status=400)
     handle = str((body or {}).get("handle") or "").strip()
     if not handle:
-        return web.json_response({"ok": False, "error": "Укажите Instagram @handle или URL"}, status=400)
-    from domain.social_connector import InstagramConnector
-    res = await asyncio.to_thread(InstagramConnector().check_access, handle)
+        return web.json_response({"ok": False, "error": "Укажите @handle или ссылку на Telegram-канал"}, status=400)
+    from domain.social_connector import TelegramChannelConnector
+    res = await asyncio.to_thread(TelegramChannelConnector().check_access, handle)
     return web.json_response(res)
 
 
-@routes.post("/api/v2/admin/instagram/preview")
+@routes.post("/api/v2/admin/telegram/preview")
+@routes.post("/api/v2/admin/price-preview")
 @require_admin
-async def admin_instagram_preview_handler(request):
-    """IG-05: предпросмотр разбора многострочного прайса Instagram без записи в БД."""
+async def admin_telegram_preview_handler(request):
+    """TG-05: предпросмотр разбора прайса Telegram (или произвольного прайса) без записи в БД."""
     try:
         body = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "Некорректный JSON"}, status=400)
     text = str((body or {}).get("text") or (body or {}).get("caption") or "").strip()
+    handle = str((body or {}).get("handle") or "").strip()
     city = str((body or {}).get("city") or "Все").strip() or "Все"
     use_ai = bool((body or {}).get("use_ai", False))
+    loaded_from_channel = False
+
+    if not text and handle:
+        from domain.social_connector import TelegramChannelConnector
+        posts = await asyncio.to_thread(TelegramChannelConnector().fetch, handle)
+        if not posts:
+            return web.json_response(
+                {"ok": False, "error": f"В канале @{handle.lstrip('@')} не найдено публичных постов"},
+                status=404,
+            )
+        # Предпочитаем самый свежий пост, в котором есть ценовые маркеры (₸/тг/000)
+        chosen = None
+        for p in posts:
+            pt = (p.text or "").strip()
+            if pt and any(tok in pt.lower() for tok in ("₸", "тг", "000", "продан", "цена")):
+                chosen = p
+                break
+        if chosen is None:
+            for p in posts:
+                if (p.text or "").strip():
+                    chosen = p
+                    break
+        if chosen is None:
+            return web.json_response(
+                {"ok": False, "error": f"В последних постах @{handle.lstrip('@')} нет текста"},
+                status=404,
+            )
+        text = (chosen.text or "").strip()
+        loaded_from_channel = True
+
     if not text:
-        return web.json_response({"ok": False, "error": "Вставьте текст публикации для разбора"}, status=400)
+        return web.json_response({"ok": False, "error": "Вставьте текст публикации или укажите канал"}, status=400)
     if len(text) > 20000:
         return web.json_response({"ok": False, "error": "Текст слишком длинный (до 20 000 символов)"}, status=400)
 
@@ -3783,7 +3815,7 @@ async def admin_instagram_preview_handler(request):
     if use_ai:
         res = await parse_with_ai_router_async(text, default_city=city, allow_ai=True)
         items = res["items"]
-        return web.json_response({
+        payload = {
             "ok": True,
             "count": len(items),
             "content_hash": compute_post_content_hash(text),
@@ -3798,10 +3830,13 @@ async def admin_instagram_preview_handler(request):
             "rejected_count": res.get("rejected_count", 0),
             "rejected": res.get("rejected", []),
             "items": [it.to_dict() for it in items],
-        })
+        }
+        if loaded_from_channel:
+            payload["raw_text"] = text
+        return web.json_response(payload)
 
     items = await asyncio.to_thread(InstagramPriceParser.parse, text, default_city=city)
-    return web.json_response({
+    payload = {
         "ok": True,
         "count": len(items),
         "content_hash": compute_post_content_hash(text),
@@ -3815,34 +3850,127 @@ async def admin_instagram_preview_handler(request):
         "rejected_count": 0,
         "rejected": [],
         "items": [it.to_dict() for it in items],
-    })
+    }
+    if loaded_from_channel:
+        payload["raw_text"] = text
+    return web.json_response(payload)
 
 
-@routes.get("/api/v2/admin/instagram/sources")
+@routes.get("/api/v2/admin/telegram/sources")
 @require_admin
-async def admin_instagram_sources_handler(request):
-    """IG-05: список настроенных Instagram-источников, их статусов, ошибок и конфигурации токена."""
+async def admin_telegram_sources_handler(request):
+    """TG-05: список Telegram-источников с геопривязкой, статистикой и списком продавцов."""
     def _list(conn):
         from repositories.social_source_repo import SocialSourceRepository
         from domain.social_connector import SocialPlatform
         all_sources = SocialSourceRepository(conn).list_sources(enabled_only=False)
-        ig = [s.to_dict() for s in all_sources if s.platform == SocialPlatform.INSTAGRAM]
-        return ig
+        tg_sources = [s for s in all_sources if s.platform == SocialPlatform.TELEGRAM]
 
-    items = await asyncio.to_thread(_with_db, _list)
+        sellers_rows = conn.execute(
+            "SELECT id, name FROM sellers WHERE is_active = 1 ORDER BY name COLLATE NOCASE"
+        ).fetchall()
+        seller_names = {r["id"]: r["name"] for r in sellers_rows}
+        sellers = [{"id": r["id"], "name": r["name"]} for r in sellers_rows]
+
+        offer_counts = {}
+        for r in conn.execute(
+            "SELECT channel_id, COUNT(*) AS cnt FROM offers WHERE is_active = 1 GROUP BY channel_id"
+        ).fetchall():
+            offer_counts[r["channel_id"]] = int(r["cnt"] or 0)
+
+        enriched = []
+        for s in tg_sources:
+            d = s.to_dict()
+            d["seller_name"] = seller_names.get(s.seller_id, s.seller_id or "—")
+            d["active_offers"] = offer_counts.get(s.channel_id, 0)
+            enriched.append(d)
+        return {"sources": enriched, "sellers": sellers}
+
+    data = await asyncio.to_thread(_with_db, _list)
     return web.json_response({
         "ok": True,
-        "token_configured": bool(os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()),
-        "own_business_id_configured": bool(os.environ.get("INSTAGRAM_OWN_BUSINESS_ID", "").strip()),
         "default_interval_hours": 6,
-        "sources": items,
+        "sources": data["sources"],
+        "sellers": data["sellers"],
     })
 
 
-@routes.post("/api/v2/admin/instagram/sources/{source_id}/toggle")
+@routes.post("/api/v2/admin/telegram/sources")
 @require_admin
-async def admin_instagram_source_toggle_handler(request):
-    """IG-05: независимое включение/отключение Instagram-источника."""
+async def admin_telegram_source_add_handler(request):
+    """TG-05: подключение нового Telegram-канала к существующему продавцу с указанием города."""
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Некорректный JSON"}, status=400)
+    raw_handle = str((body or {}).get("handle") or "").strip()
+    seller_id = str((body or {}).get("seller_id") or "").strip()
+    city = str((body or {}).get("city") or "").strip()
+    enabled = bool((body or {}).get("enabled", True))
+
+    from domain.social_connector import SocialPlatform, normalize_handle
+    try:
+        handle = normalize_handle(SocialPlatform.TELEGRAM, raw_handle)
+    except ValueError as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+    if not seller_id:
+        return web.json_response({"ok": False, "error": "Выберите магазин (продавца)"}, status=400)
+
+    def _create(conn):
+        from repositories.social_source_repo import SocialSourceRepository
+        from repositories.seller_repo import SellerRepository
+        from repositories.channel_repo import ChannelRepository
+        from domain.models import Channel, ChannelType
+
+        seller_repo = SellerRepository(conn)
+        seller = seller_repo.get_by_id(seller_id)
+        if not seller:
+            return None, "Продавец не найден"
+
+        # Ищем существующий Telegram-канал этого handle у этого продавца или создаём новый канал
+        channel_url = f"https://t.me/{handle}"
+        existing_ch = conn.execute(
+            "SELECT id FROM channels WHERE seller_id = ? AND (LOWER(base_url) = LOWER(?) OR LOWER(external_store_id) = LOWER(?))",
+            (seller_id, channel_url, handle),
+        ).fetchone()
+        if existing_ch:
+            channel_id = existing_ch["id"]
+        else:
+            slug = re.sub(r"[^a-z0-9]+", "_", (seller.slug or seller_id).lower()).strip("_")[:24] or "seller"
+            h_slug = re.sub(r"[^a-z0-9]+", "_", handle.lower()).strip("_")[:24]
+            channel_id = f"chan_{slug}_telegram_{h_slug}"
+            ch = Channel(
+                id=channel_id,
+                seller_id=seller_id,
+                channel_type=ChannelType.TELEGRAM,
+                name=f"{seller.name} Telegram (@{handle})",
+                external_store_id=handle,
+                base_url=channel_url,
+                is_active=True,
+                metadata={"city": city} if city else {},
+            )
+            ChannelRepository(conn).save_or_update(ch)
+
+        src = SocialSourceRepository(conn).add_source(
+            platform=SocialPlatform.TELEGRAM,
+            handle=handle,
+            seller_id=seller_id,
+            channel_id=channel_id,
+            city=city,
+            enabled=enabled,
+        )
+        return src.to_dict(), None
+
+    src_dict, err = await asyncio.to_thread(_with_db, _create)
+    if err:
+        return web.json_response({"ok": False, "error": err}, status=404)
+    return web.json_response({"ok": True, "source": src_dict})
+
+
+@routes.post("/api/v2/admin/telegram/sources/{source_id}/toggle")
+@require_admin
+async def admin_telegram_source_toggle_handler(request):
+    """TG-05: независимое включение/отключение Telegram-источника."""
     sid = request.match_info["source_id"]
     try:
         body = await request.json()
@@ -3861,10 +3989,32 @@ async def admin_instagram_source_toggle_handler(request):
     return web.json_response({"ok": True, "source": src})
 
 
-@routes.post("/api/v2/admin/instagram/sources/{source_id}/fetch")
+@routes.post("/api/v2/admin/telegram/sources/{source_id}/city")
 @require_admin
-async def admin_instagram_source_fetch_handler(request):
-    """IG-05: ручной запуск разового сбора выбранного Instagram-источника."""
+async def admin_telegram_source_city_handler(request):
+    """TG-05: обновление города привязки Telegram-источника."""
+    sid = request.match_info["source_id"]
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    city = str((body or {}).get("city") or "").strip()
+
+    def _set_city(conn):
+        from repositories.social_source_repo import SocialSourceRepository
+        updated = SocialSourceRepository(conn).set_city(sid, city)
+        return updated.to_dict() if updated else None
+
+    src = await asyncio.to_thread(_with_db, _set_city)
+    if not src:
+        return web.json_response({"ok": False, "error": "Источник не найден"}, status=404)
+    return web.json_response({"ok": True, "source": src})
+
+
+@routes.post("/api/v2/admin/telegram/sources/{source_id}/fetch")
+@require_admin
+async def admin_telegram_source_fetch_handler(request):
+    """TG-05: ручной запуск разового сбора выбранного Telegram-источника."""
     sid = request.match_info["source_id"]
 
     def _run_one(conn):

@@ -410,88 +410,93 @@
         <div style="font-weight:700; margin-bottom:6px;">Заявки владельцев магазинов (Управление / Opt-out)</div>
         <div id="partnerClaimsList"></div>
       </div>
-      <details id="instagramManagerBox" class="ig-box" ontoggle="if(this.open) loadInstagramSourcesAdmin()">
+      <details id="telegramManagerBox" class="tg-box" ontoggle="if(this.open) loadTelegramSourcesAdmin()">
         <style>
-          .ig-box { margin:12px 0 16px; padding:14px 16px; border:1px solid var(--border); border-radius:12px; background:var(--card); color:var(--text); box-sizing:border-box; }
-          .ig-box *, .ig-box *::before, .ig-box *::after { box-sizing:border-box; }
-          .ig-summary { cursor:pointer; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; list-style:none; color:var(--text); }
-          .ig-summary::-webkit-details-marker { display:none; }
-          .ig-summary-title { display:inline-flex; align-items:center; gap:8px; font-size:0.98rem; }
-          .ig-status-pill { font-size:0.78rem; font-weight:600; padding:3px 10px; border-radius:999px; background:var(--bg); color:var(--muted); border:1px solid var(--border); max-width:100%; }
-          .ig-status-pill.is-ok { background:rgba(16,185,129,0.14); color:#059669; border-color:rgba(16,185,129,0.38); }
-          .ig-status-pill.is-manual { background:rgba(245,158,11,0.14); color:#b45309; border-color:rgba(245,158,11,0.38); }
-          [data-theme="dark"] .ig-status-pill.is-ok { color:#6ee7b7; }
-          [data-theme="dark"] .ig-status-pill.is-manual { color:#fcd34d; }
-          .ig-notice { margin-top:10px; padding:10px 12px; border-radius:9px; background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.34); font-size:0.83rem; line-height:1.45; color:var(--text); }
-          .ig-body { margin-top:12px; display:grid; gap:12px; }
-          .ig-section { display:grid; gap:8px; padding:12px; border-radius:10px; background:var(--bg); border:1px solid var(--border); }
-          .ig-section-title { font-size:0.85rem; font-weight:700; color:var(--text); }
-          .ig-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-          .ig-input { padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); font-size:0.88rem; min-width:0; }
-          .ig-input-handle { flex:1 1 220px; }
-          .ig-input-city { width:132px; flex:0 0 auto; }
-          .ig-textarea { width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); font-family:inherit; font-size:0.86rem; line-height:1.45; resize:vertical; min-height:92px; }
-          .ig-ai-toggle { display:inline-flex; align-items:center; gap:7px; padding:6px 11px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); font-size:0.84rem; font-weight:500; cursor:pointer; user-select:none; white-space:nowrap; height:36px; }
-          .ig-ai-toggle input[type="checkbox"] { width:16px !important; height:16px !important; min-height:0 !important; min-width:0 !important; margin:0 !important; padding:0 !important; accent-color:var(--primary); cursor:pointer; flex:0 0 auto; }
-          .ig-meta { font-size:0.83rem; color:var(--muted); line-height:1.4; }
-          .ig-result-list { display:grid; gap:6px; max-height:300px; overflow:auto; padding-right:2px; }
-          .ig-result-row { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding:9px 11px; border-radius:8px; background:var(--card); border:1px solid var(--border); color:var(--text); }
-          .ig-result-main { min-width:0; flex:1 1 auto; display:grid; gap:5px; }
-          .ig-result-title { font-weight:600; font-size:0.88rem; line-height:1.3; overflow-wrap:anywhere; color:var(--text); }
-          .ig-chips { display:flex; flex-wrap:wrap; gap:4px; }
-          .ig-chip { font-size:0.74rem; font-weight:500; padding:2px 8px; border-radius:999px; background:var(--bg); color:var(--muted); border:1px solid var(--border); }
-          .ig-chip.is-sim { background:rgba(37,99,235,0.10); color:#1d4ed8; border-color:rgba(37,99,235,0.28); }
-          .ig-chip.is-ai { background:rgba(147,51,234,0.12); color:#7e22ce; border-color:rgba(147,51,234,0.30); }
-          [data-theme="dark"] .ig-chip.is-sim { color:#93c5fd; }
-          [data-theme="dark"] .ig-chip.is-ai { color:#d8b4fe; }
-          .ig-price { font-weight:700; font-size:0.92rem; white-space:nowrap; text-align:right; color:var(--text); flex:0 0 auto; }
-          .ig-old-price { display:block; font-size:0.76rem; font-weight:400; color:var(--muted); text-decoration:line-through; }
-          .ig-rejected-box { margin-top:8px; padding:9px 11px; border-radius:8px; background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.36); color:var(--text); font-size:0.83rem; display:grid; gap:4px; }
-          .ig-source-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 11px; border-radius:8px; background:var(--card); border:1px solid var(--border); color:var(--text); flex-wrap:wrap; }
-          .ig-source-actions { display:flex; gap:6px; flex-wrap:wrap; }
+          .tg-box { margin:12px 0 16px; padding:14px 16px; border:1px solid var(--border); border-radius:12px; background:var(--card); color:var(--text); box-sizing:border-box; }
+          .tg-box *, .tg-box *::before, .tg-box *::after { box-sizing:border-box; }
+          .tg-summary { cursor:pointer; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; list-style:none; color:var(--text); }
+          .tg-summary::-webkit-details-marker { display:none; }
+          .tg-summary-title { display:inline-flex; align-items:center; gap:8px; font-size:0.98rem; }
+          .tg-status-pill { font-size:0.78rem; font-weight:600; padding:3px 10px; border-radius:999px; background:rgba(16,185,129,0.14); color:#059669; border:1px solid rgba(16,185,129,0.38); max-width:100%; }
+          [data-theme="dark"] .tg-status-pill { color:#6ee7b7; }
+          .tg-body { margin-top:12px; display:grid; gap:12px; }
+          .tg-section { display:grid; gap:8px; padding:12px; border-radius:10px; background:var(--bg); border:1px solid var(--border); }
+          .tg-section-title { font-size:0.85rem; font-weight:700; color:var(--text); }
+          .tg-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+          .tg-input, .tg-select { padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); font-size:0.88rem; min-width:0; }
+          .tg-input-handle { flex:1 1 200px; }
+          .tg-input-city { width:140px; flex:0 0 auto; }
+          .tg-select-seller { flex:1 1 180px; }
+          .tg-textarea { width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); font-family:inherit; font-size:0.86rem; line-height:1.45; resize:vertical; min-height:92px; }
+          .tg-ai-toggle { display:inline-flex; align-items:center; gap:7px; padding:6px 11px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); font-size:0.84rem; font-weight:500; cursor:pointer; user-select:none; white-space:nowrap; height:36px; }
+          .tg-ai-toggle input[type="checkbox"] { width:16px !important; height:16px !important; min-height:0 !important; min-width:0 !important; margin:0 !important; padding:0 !important; accent-color:var(--primary); cursor:pointer; flex:0 0 auto; }
+          .tg-meta { font-size:0.83rem; color:var(--muted); line-height:1.4; }
+          .tg-result-list { display:grid; gap:6px; max-height:300px; overflow:auto; padding-right:2px; }
+          .tg-result-row { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding:9px 11px; border-radius:8px; background:var(--card); border:1px solid var(--border); color:var(--text); }
+          .tg-result-row.is-sold { opacity:0.65; }
+          .tg-result-main { min-width:0; flex:1 1 auto; display:grid; gap:5px; }
+          .tg-result-title { font-weight:600; font-size:0.88rem; line-height:1.3; overflow-wrap:anywhere; color:var(--text); }
+          .tg-chips { display:flex; flex-wrap:wrap; gap:4px; }
+          .tg-chip { font-size:0.74rem; font-weight:500; padding:2px 8px; border-radius:999px; background:var(--bg); color:var(--muted); border:1px solid var(--border); }
+          .tg-chip.is-sim { background:rgba(37,99,235,0.10); color:#1d4ed8; border-color:rgba(37,99,235,0.28); }
+          .tg-chip.is-ai { background:rgba(147,51,234,0.12); color:#7e22ce; border-color:rgba(147,51,234,0.30); }
+          .tg-chip.is-sold { background:rgba(239,68,68,0.12); color:#dc2626; border-color:rgba(239,68,68,0.32); }
+          .tg-chip.is-bat { background:rgba(16,185,129,0.12); color:#059669; border-color:rgba(16,185,129,0.32); }
+          [data-theme="dark"] .tg-chip.is-sim { color:#93c5fd; }
+          [data-theme="dark"] .tg-chip.is-ai { color:#d8b4fe; }
+          [data-theme="dark"] .tg-chip.is-sold { color:#fca5a5; }
+          [data-theme="dark"] .tg-chip.is-bat { color:#6ee7b7; }
+          .tg-price { font-weight:700; font-size:0.92rem; white-space:nowrap; text-align:right; color:var(--text); flex:0 0 auto; }
+          .tg-old-price { display:block; font-size:0.76rem; font-weight:400; color:var(--muted); text-decoration:line-through; }
+          .tg-rejected-box { margin-top:8px; padding:9px 11px; border-radius:8px; background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.36); color:var(--text); font-size:0.83rem; display:grid; gap:4px; }
+          .tg-source-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 11px; border-radius:8px; background:var(--card); border:1px solid var(--border); color:var(--text); flex-wrap:wrap; }
+          .tg-source-actions { display:flex; gap:6px; flex-wrap:wrap; }
           @media (max-width: 560px) {
-            .ig-box { padding:10px; }
-            .ig-section { padding:10px; }
-            .ig-input-city { flex:1 1 110px; width:auto; }
-            .ig-result-row { flex-direction:column; gap:6px; }
-            .ig-price { text-align:left; }
-            .ig-source-actions { width:100%; }
-            .ig-source-actions button { flex:1 1 auto; }
+            .tg-box { padding:10px; }
+            .tg-section { padding:10px; }
+            .tg-input-city { flex:1 1 110px; width:auto; }
+            .tg-result-row { flex-direction:column; gap:6px; }
+            .tg-price { text-align:left; }
+            .tg-source-actions { width:100%; }
+            .tg-source-actions button { flex:1 1 auto; }
           }
         </style>
-        <summary class="ig-summary">
-          <span class="ig-summary-title">📸 Instagram и разбор прайсов <span style="opacity:.65; font-weight:500;">(v6.99.10)</span></span>
-          <span id="igTokenBadge" class="ig-status-pill is-manual">Ручной режим · автосбор выключен</span>
+        <summary class="tg-summary">
+          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.0)</span></span>
+          <span id="tgStatusBadge" class="tg-status-pill">Автосбор Telegram активен</span>
         </summary>
-        <div class="ig-notice">
-          <strong>Режим работы:</strong> автоматический сбор сторонних профилей Instagram требует официального токена Meta Graph API (<code>INSTAGRAM_ACCESS_TOKEN</code> + <code>INSTAGRAM_OWN_BUSINESS_ID</code>, Фаза 2). Сейчас доступен ручной и гибридный разбор прайсов с проверкой цен, кабинет <code>/partner</code> и импорт через <code>/прайс</code> в Telegram-боте.
-        </div>
-        <div class="ig-body">
-          <div class="ig-section">
-            <div class="ig-section-title">1. Проверка подключения аккаунта</div>
-            <div class="ig-row">
-              <input id="igCheckHandleInput" class="ig-input ig-input-handle" type="text" placeholder="@mobilnik_astana или ссылка на профиль">
-              <button type="button" class="btn-secondary" onclick="checkInstagramAccessAdmin()">Проверить подключение</button>
+        <div class="tg-body">
+          <div class="tg-section">
+            <div class="tg-section-title">1. Подключение и проверка Telegram-канала</div>
+            <div class="tg-row">
+              <input id="tgHandleInput" class="tg-input tg-input-handle" type="text" placeholder="@formobilekz или https://t.me/formobilekz">
+              <select id="tgSellerSelect" class="tg-select tg-select-seller"><option value="">Выберите магазин…</option></select>
+              <input id="tgCityInput" class="tg-input tg-input-city" type="text" value="Караганда" placeholder="Город канала">
             </div>
-            <div id="igCheckResult" class="ig-meta"></div>
+            <div class="tg-row">
+              <button type="button" class="btn-secondary" onclick="checkTelegramAccessAdmin()">Проверить канал</button>
+              <button type="button" class="btn-primary" onclick="addTelegramSourceAdmin()">Подключить канал</button>
+            </div>
+            <div id="tgCheckResult" class="tg-meta"></div>
           </div>
-          <div class="ig-section">
-            <div class="ig-section-title">2. Предпросмотр разбора прайса (без записи в БД)</div>
-            <textarea id="igPreviewText" class="ig-textarea" rows="4" placeholder="Вставьте текст публикации или прайс-лист (например, из @mobilnik_astana)…"></textarea>
-            <div class="ig-row">
-              <input id="igPreviewCity" class="ig-input ig-input-city" type="text" value="Астана" placeholder="Город">
-              <button type="button" class="btn-primary" onclick="previewInstagramPriceAdmin()">Разобрать прайс</button>
-              <label class="ig-ai-toggle" title="При неполном разборе подключить локальную модель qwen3.5:9b с проверкой цен по тексту">
-                <input id="igPreviewUseAi" type="checkbox">
+          <div class="tg-section">
+            <div class="tg-section-title">2. Предпросмотр разбора прайса (без записи в БД)</div>
+            <textarea id="tgPreviewText" class="tg-textarea" rows="4" placeholder="Вставьте текст публикации или нажмите «Загрузить пост» с канала…"></textarea>
+            <div class="tg-row">
+              <input id="tgPreviewCity" class="tg-input tg-input-city" type="text" value="Караганда" placeholder="Город">
+              <button type="button" class="btn-primary" onclick="previewTelegramPriceAdmin()">Разобрать прайс</button>
+              <button type="button" class="btn-secondary" onclick="previewTelegramPriceAdmin(true)">Загрузить пост с канала</button>
+              <label class="tg-ai-toggle" title="При неполном разборе подключить локальную модель qwen3.5:9b с проверкой цен по тексту">
+                <input id="tgPreviewUseAi" type="checkbox">
                 <span>Использовать ИИ</span>
               </label>
             </div>
-            <div id="igPreviewMeta" class="ig-meta"></div>
-            <div id="igPreviewTable"></div>
+            <div id="tgPreviewMeta" class="tg-meta"></div>
+            <div id="tgPreviewTable"></div>
           </div>
-          <div class="ig-section">
-            <div class="ig-section-title">3. Подключённые Instagram-источники</div>
-            <div id="igSourcesList" class="ig-meta">Откройте панель для загрузки…</div>
+          <div class="tg-section">
+            <div class="tg-section-title">3. Подключённые Telegram-источники (автосбор раз в 6 ч)</div>
+            <div id="tgSourcesList" class="tg-meta">Откройте панель для загрузки…</div>
           </div>
         </div>
       </details>
@@ -3805,10 +3810,10 @@
       } catch (e) { if (monState) monState.textContent = e.message || 'Ошибка.'; }
     };
   })();
-  function _igEsc(v) {
+  function _tgEsc(v) {
     return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   }
-  const _IG_REJECT_REASONS = {
+  const _TG_REJECT_REASONS = {
     price_not_grounded: 'Цена не подтверждена в тексте',
     down_payment_or_installment: 'Первый взнос или рассрочка',
     price_context_not_found: 'Не найден контекст цены',
@@ -3820,133 +3825,175 @@
     invalid_title: 'Некорректное название',
     invalid_price: 'Некорректная цена',
   };
-  const _IG_COND_LABELS = {
+  const _TG_COND_LABELS = {
     NEW: 'Новый',
     USED: 'Б/У',
     OPEN_BOX: 'Витринный',
     REFURBISHED: 'Восстановленный',
   };
-  window.loadInstagramSourcesAdmin = async function() {
-    const listEl = document.getElementById('igSourcesList');
-    const badgeEl = document.getElementById('igTokenBadge');
+  window.loadTelegramSourcesAdmin = async function() {
+    const listEl = document.getElementById('tgSourcesList');
+    const badgeEl = document.getElementById('tgStatusBadge');
+    const sellerSel = document.getElementById('tgSellerSelect');
     if (!listEl) return;
     try {
-      const res = await fetch('/api/v2/admin/instagram/sources');
+      const res = await fetch('/api/v2/admin/telegram/sources');
       const data = await res.json();
       if (!data.ok) { listEl.textContent = data.error || 'Ошибка загрузки'; return; }
-      if (badgeEl) {
-        const ready = Boolean(data.token_configured && data.own_business_id_configured);
-        badgeEl.className = 'ig-status-pill ' + (ready ? 'is-ok' : 'is-manual');
-        badgeEl.textContent = ready ? 'Graph API подключён' : 'Ручной режим · автосбор выключен';
-      }
       const items = data.sources || [];
-      if (!items.length) { listEl.textContent = 'Instagram-источников пока нет.'; return; }
+      if (sellerSel && data.sellers && sellerSel.options.length <= 1) {
+        data.sellers.forEach(s => {
+          const opt = document.createElement('option');
+          opt.value = s.id;
+          opt.textContent = s.name;
+          sellerSel.appendChild(opt);
+        });
+      }
+      if (badgeEl) {
+        const activeCnt = items.filter(x => x.enabled).length;
+        badgeEl.textContent = `Активных каналов: ${activeCnt} из ${items.length}`;
+      }
+      if (!items.length) { listEl.textContent = 'Telegram-источников пока нет.'; return; }
       listEl.innerHTML = items.map(s => `
-        <div class="ig-source-row">
-          <div style="min-width:0; flex:1 1 200px;">
-            <strong>@${_igEsc(s.handle)}</strong>
-            <span style="opacity:.75;">· ${s.enabled ? 'включён' : 'выключен'} · статус: ${_igEsc(s.last_status || 'ожидает')}</span>
-            ${s.last_fetch_at ? `<span style="opacity:.75;">· сбор: ${_igEsc(String(s.last_fetch_at).slice(0, 16))}</span>` : ''}
-            ${s.last_error ? `<div style="color:#f87171; font-size:0.86em; margin-top:2px;">${_igEsc(s.last_error)}</div>` : ''}
+        <div class="tg-source-row">
+          <div style="min-width:0; flex:1 1 220px;">
+            <strong>@${_tgEsc(s.handle)}</strong>
+            <span style="opacity:.8;">· ${_tgEsc(s.seller_name || '—')}</span>
+            <span class="tg-chip" style="margin-left:4px;">${_tgEsc(s.city || 'Все города')}</span>
+            <div class="tg-meta" style="margin-top:3px;">
+              ${s.enabled ? 'включён' : 'выключен'} · статус: ${_tgEsc(s.last_status || 'ожидает')} · предложений: ${Number(s.active_offers || 0)}
+              ${s.last_fetch_at ? ` · сбор: ${_tgEsc(String(s.last_fetch_at).slice(0, 16))}` : ''}
+            </div>
+            ${s.last_error ? `<div style="color:#dc2626; font-size:0.84em; margin-top:2px;">${_tgEsc(s.last_error)}</div>` : ''}
           </div>
-          <div class="ig-source-actions">
-            <button type="button" class="btn-secondary" onclick="runInstagramSourceFetch('${_igEsc(s.id)}')">Собрать</button>
-            <button type="button" class="btn-secondary" onclick="toggleInstagramSource('${_igEsc(s.id)}', ${s.enabled ? 'false' : 'true'})">${s.enabled ? 'Отключить' : 'Включить'}</button>
+          <div class="tg-source-actions">
+            <button type="button" class="btn-secondary" onclick="runTelegramSourceFetch('${_tgEsc(s.id)}')">Собрать</button>
+            <button type="button" class="btn-secondary" onclick="toggleTelegramSource('${_tgEsc(s.id)}', ${s.enabled ? 'false' : 'true'})">${s.enabled ? 'Отключить' : 'Включить'}</button>
           </div>
         </div>
       `).join('');
     } catch (e) { listEl.textContent = 'Ошибка сети'; }
   };
-  window.checkInstagramAccessAdmin = async function() {
-    const inp = document.getElementById('igCheckHandleInput');
-    const out = document.getElementById('igCheckResult');
+  window.checkTelegramAccessAdmin = async function() {
+    const inp = document.getElementById('tgHandleInput');
+    const out = document.getElementById('tgCheckResult');
     if (!inp || !out) return;
-    out.textContent = 'Проверяем подключение…';
+    out.textContent = 'Проверяем публичный канал…';
     try {
-      const res = await fetch('/api/v2/admin/instagram/check', {
+      const res = await fetch('/api/v2/admin/telegram/check', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ handle: inp.value.trim() }),
       });
       const d = await res.json();
       out.textContent = d.ok
-        ? `Доступ подтверждён (${d.mode}), найдено публикаций: ${d.posts_sample}`
-        : `Подключение недоступно: ${d.error || 'нет токена Graph API'}`;
+        ? `Канал @${d.handle} доступен · найдено публикаций: ${d.posts_sample}${d.latest_post_at ? ' · последний пост: ' + String(d.latest_post_at).slice(0, 16) : ''}`
+        : `Недоступно: ${d.error || 'ошибка проверки'}`;
     } catch (e) { out.textContent = 'Ошибка запроса'; }
   };
-  window.previewInstagramPriceAdmin = async function() {
-    const txt = document.getElementById('igPreviewText');
-    const city = document.getElementById('igPreviewCity');
-    const useAi = document.getElementById('igPreviewUseAi');
-    const meta = document.getElementById('igPreviewMeta');
-    const tbl = document.getElementById('igPreviewTable');
+  window.addTelegramSourceAdmin = async function() {
+    const inp = document.getElementById('tgHandleInput');
+    const sel = document.getElementById('tgSellerSelect');
+    const city = document.getElementById('tgCityInput');
+    const out = document.getElementById('tgCheckResult');
+    if (!inp || !out) return;
+    out.textContent = 'Сохраняем источник…';
+    try {
+      const res = await fetch('/api/v2/admin/telegram/sources', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          handle: inp.value.trim(),
+          seller_id: sel ? sel.value : '',
+          city: city ? city.value.trim() : '',
+          enabled: true,
+        }),
+      });
+      const d = await res.json();
+      out.textContent = d.ok ? `Канал @${d.source.handle} подключён (${d.source.city || 'Все города'}).` : `Ошибка: ${d.error || 'не удалось сохранить'}`;
+      if (d.ok) window.loadTelegramSourcesAdmin();
+    } catch (e) { out.textContent = 'Ошибка сети'; }
+  };
+  window.previewTelegramPriceAdmin = async function(fromChannel) {
+    const txt = document.getElementById('tgPreviewText');
+    const handleInp = document.getElementById('tgHandleInput');
+    const city = document.getElementById('tgPreviewCity');
+    const useAi = document.getElementById('tgPreviewUseAi');
+    const meta = document.getElementById('tgPreviewMeta');
+    const tbl = document.getElementById('tgPreviewTable');
     if (!txt || !tbl) return;
     meta.textContent = (useAi && useAi.checked) ? 'Разбираем прайс (правила + ИИ)…' : 'Разбираем прайс…';
     try {
-      const res = await fetch('/api/v2/admin/instagram/preview', {
+      const payload = {
+        text: fromChannel ? '' : txt.value,
+        handle: fromChannel ? ((handleInp && handleInp.value.trim()) || 'formobilekz') : '',
+        city: (city && city.value) || 'Все',
+        use_ai: Boolean(useAi && useAi.checked),
+      };
+      const res = await fetch('/api/v2/admin/telegram/preview', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ text: txt.value, city: (city && city.value) || 'Все', use_ai: Boolean(useAi && useAi.checked) }),
+        body: JSON.stringify(payload),
       });
       const d = await res.json();
       if (!d.ok) { meta.textContent = d.error || 'Ошибка разбора'; tbl.innerHTML = ''; return; }
+      if (d.raw_text && txt) txt.value = d.raw_text;
       let srcLabel = 'Правила';
-      if (d.source === 'hybrid') {
-        srcLabel = `Правила (${d.rules_count || 0}) + ИИ (${d.ai_added_count || 0})`;
-      } else if (d.ai_used) {
-        srcLabel = `ИИ (${d.model || d.provider || 'локальная модель'})`;
-      } else if (d.source === 'ai_unavailable') {
-        srcLabel = 'Правила (ИИ недоступен)';
-      }
+      if (d.source === 'hybrid') srcLabel = `Правила (${d.rules_count || 0}) + ИИ (${d.ai_added_count || 0})`;
+      else if (d.ai_used) srcLabel = `ИИ (${d.model || d.provider || 'локальная модель'})`;
+      else if (d.source === 'ai_unavailable') srcLabel = 'Правила (ИИ недоступен)';
       const timeLabel = d.latency_ms ? ` · ${d.latency_ms >= 1000 ? (d.latency_ms / 1000).toFixed(1) + ' с' : Math.round(d.latency_ms) + ' мс'}` : '';
       const rejLabel = d.rejected_count ? ` · На модерацию: ${d.rejected_count}` : '';
       meta.textContent = `Найдено позиций: ${d.count} · ${srcLabel}${timeLabel}${rejLabel}`;
       const okHtml = (d.items && d.items.length)
-        ? `<div class="ig-result-list">${d.items.map(it => {
-            const condLabel = _IG_COND_LABELS[it.condition] || it.condition || 'Новый';
+        ? `<div class="tg-result-list">${d.items.map(it => {
+            const isSold = String(it.availability || '').toLowerCase() === 'out_of_stock';
+            const condLabel = _TG_COND_LABELS[it.condition] || it.condition || 'Новый';
             const chips = [
-              `<span class="ig-chip">${_igEsc(condLabel)}</span>`,
-              it.storage ? `<span class="ig-chip">${_igEsc(it.storage)}</span>` : '',
-              it.sim_config ? `<span class="ig-chip is-sim">${_igEsc(it.sim_config)}</span>` : '',
-              it.color ? `<span class="ig-chip">${_igEsc(it.color)}</span>` : '',
-              it.source_kind === 'ai_fallback' ? `<span class="ig-chip is-ai">ИИ</span>` : '',
+              `<span class="tg-chip">${_tgEsc(condLabel)}</span>`,
+              it.storage ? `<span class="tg-chip">${_tgEsc(it.storage)}</span>` : '',
+              it.sim_config ? `<span class="tg-chip is-sim">${_tgEsc(it.sim_config)}</span>` : '',
+              it.battery_pct ? `<span class="tg-chip is-bat">АКБ ${_tgEsc(it.battery_pct)}</span>` : '',
+              it.cosmetic_grade ? `<span class="tg-chip">${_tgEsc(it.cosmetic_grade)}</span>` : '',
+              it.color ? `<span class="tg-chip">${_tgEsc(it.color)}</span>` : '',
+              isSold ? `<span class="tg-chip is-sold">ПРОДАНО</span>` : '',
+              it.source_kind === 'ai_fallback' ? `<span class="tg-chip is-ai">ИИ</span>` : '',
             ].filter(Boolean).join('');
-            return `<div class="ig-result-row">
-              <div class="ig-result-main">
-                <div class="ig-result-title">${_igEsc(it.title)}</div>
-                <div class="ig-chips">${chips}</div>
+            return `<div class="tg-result-row${isSold ? ' is-sold' : ''}">
+              <div class="tg-result-main">
+                <div class="tg-result-title">${_tgEsc(it.title)}</div>
+                <div class="tg-chips">${chips}</div>
               </div>
-              <div class="ig-price">
+              <div class="tg-price">
                 ${Number(it.price).toLocaleString('ru-RU')} ₸
-                ${it.old_price ? `<span class="ig-old-price">${Number(it.old_price).toLocaleString('ru-RU')} ₸</span>` : ''}
+                ${it.old_price ? `<span class="tg-old-price">${Number(it.old_price).toLocaleString('ru-RU')} ₸</span>` : ''}
               </div>
             </div>`;
           }).join('')}</div>`
-        : '<div class="ig-meta">Позиции с ценами не найдены.</div>';
+        : '<div class="tg-meta">Позиции с ценами не найдены.</div>';
       const rejHtml = (d.rejected && d.rejected.length)
-        ? `<div class="ig-rejected-box">
+        ? `<div class="tg-rejected-box">
             <div style="font-weight:700;">На модерацию (${d.rejected.length}):</div>
             ${d.rejected.map(r => {
-              const reasonText = _IG_REJECT_REASONS[r.reason] || r.reason || 'Требуется проверка';
+              const reasonText = _TG_REJECT_REASONS[r.reason] || r.reason || 'Требуется проверка';
               const rTitle = (r.raw && r.raw.title) || 'Без названия';
               const rPrice = (r.raw && r.raw.price != null) ? `${Number(r.raw.price).toLocaleString('ru-RU')} ₸` : '—';
-              return `<div>• <strong>${_igEsc(rTitle)}</strong> (${_igEsc(rPrice)}) — ${_igEsc(reasonText)}</div>`;
+              return `<div>• <strong>${_tgEsc(rTitle)}</strong> (${_tgEsc(rPrice)}) — ${_tgEsc(reasonText)}</div>`;
             }).join('')}
           </div>`
         : '';
       tbl.innerHTML = okHtml + rejHtml;
     } catch (e) { meta.textContent = 'Ошибка сети'; }
   };
-  window.toggleInstagramSource = async function(id, enabled) {
-    await fetch('/api/v2/admin/instagram/sources/' + encodeURIComponent(id) + '/toggle', {
+  window.toggleTelegramSource = async function(id, enabled) {
+    await fetch('/api/v2/admin/telegram/sources/' + encodeURIComponent(id) + '/toggle', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ enabled: Boolean(enabled) }),
     });
-    window.loadInstagramSourcesAdmin();
+    window.loadTelegramSourcesAdmin();
   };
-  window.runInstagramSourceFetch = async function(id) {
-    const res = await fetch('/api/v2/admin/instagram/sources/' + encodeURIComponent(id) + '/fetch', { method: 'POST' });
+  window.runTelegramSourceFetch = async function(id) {
+    const res = await fetch('/api/v2/admin/telegram/sources/' + encodeURIComponent(id) + '/fetch', { method: 'POST' });
     const d = await res.json();
-    alert(d.ok ? `Сбор завершён: постов ${d.result.posts}, новых офферов ${d.result.offers}, без изменений ${d.result.unchanged}` : `Ошибка: ${(d.result && d.result.error) || d.error || 'недоступно'}`);
-    window.loadInstagramSourcesAdmin();
+    alert(d.ok ? `Сбор завершён: постов ${d.result.posts}, предложений ${d.result.offers}, без изменений ${d.result.unchanged}` : `Ошибка: ${(d.result && d.result.error) || d.error || 'недоступно'}`);
+    window.loadTelegramSourcesAdmin();
   };
 </script>
 </body>

@@ -17,20 +17,29 @@ from repositories.base import BaseRepository
 class SocialSourceRepository(BaseRepository):
     """CRUD источников контента и отметки результатов сбора."""
 
+    def _ensure_city_column(self) -> None:
+        rows = self.fetchall("PRAGMA table_info(social_sources)")
+        cols = {(r["name"] if isinstance(r, dict) else r[1]) for r in rows}
+        if "city" not in cols:
+            self.execute("ALTER TABLE social_sources ADD COLUMN city TEXT DEFAULT ''")
+            self.commit()
+
     def save_source(self, source: SocialSource) -> SocialSource:
+        self._ensure_city_column()
         now = utc_now_iso()
         self.execute(
             """
             INSERT INTO social_sources (
-                id, platform, handle, url, seller_id, channel_id, enabled,
+                id, platform, handle, url, seller_id, channel_id, city, enabled,
                 last_fetch_at, last_status, last_error, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 platform = excluded.platform,
                 handle = excluded.handle,
                 url = excluded.url,
                 seller_id = excluded.seller_id,
                 channel_id = excluded.channel_id,
+                city = CASE WHEN excluded.city != '' THEN excluded.city ELSE social_sources.city END,
                 enabled = excluded.enabled,
                 last_fetch_at = excluded.last_fetch_at,
                 last_status = excluded.last_status,
@@ -44,6 +53,7 @@ class SocialSourceRepository(BaseRepository):
                 source.url,
                 source.seller_id,
                 source.channel_id,
+                (source.city or "").strip(),
                 1 if source.enabled else 0,
                 source.last_fetch_at,
                 source.last_status,
@@ -58,7 +68,7 @@ class SocialSourceRepository(BaseRepository):
 
     def add_source(self, platform: str, handle: str, url: str = "",
                    seller_id: str = "", channel_id: str = "",
-                   enabled: bool = True) -> SocialSource:
+                   enabled: bool = True, city: str = "") -> SocialSource:
         """Добавляет или обновляет источник по паре (platform, handle)."""
         normalized = normalize_handle(platform, handle)
         source = SocialSource(
@@ -68,9 +78,29 @@ class SocialSourceRepository(BaseRepository):
             url=url,
             seller_id=seller_id,
             channel_id=channel_id,
+            city=(city or "").strip(),
             enabled=enabled,
         )
         return self.save_source(source)
+
+    def set_city(self, source_id_value: str, city: str) -> Optional[SocialSource]:
+        self._ensure_city_column()
+        source = self.get_by_id(source_id_value)
+        if source is None:
+            return None
+        clean_city = (city or "").strip()
+        self.execute(
+            "UPDATE social_sources SET city = ?, updated_at = ? WHERE id = ?",
+            (clean_city, utc_now_iso(), source_id_value),
+        )
+        self.commit()
+        source.city = clean_city
+        return source
+
+    def delete_source(self, source_id_value: str) -> bool:
+        cur = self.execute("DELETE FROM social_sources WHERE id = ?", (source_id_value,))
+        self.commit()
+        return cur.rowcount > 0
 
     def get_by_id(self, source_id_value: str) -> Optional[SocialSource]:
         row = self.fetchone("SELECT * FROM social_sources WHERE id = ?", (source_id_value,))

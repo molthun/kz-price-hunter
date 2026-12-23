@@ -148,6 +148,9 @@ class ExtractedOfferCandidate:
     sim_config: Optional[str] = None
     color: Optional[str] = None
     region_or_kit: Optional[str] = None
+    battery_pct: Optional[str] = None
+    cosmetic_grade: Optional[str] = None
+    instance_id: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -466,17 +469,19 @@ class SocialContentExtractor:
         # Process lines
         lines = [line.strip() for line in raw_text.split("\n") if line.strip()]
 
-        # Global city detection if mentioned in post header/footer
+        # Global city detection if mentioned in post header/footer, with fallback to source_city (TG-02)
+        meta = observation.raw_metadata or {}
+        source_city = str(meta.get("source_city") or "").strip()
         global_city = cls._detect_city(raw_text)
+        if global_city == "Все" and source_city:
+            global_city = source_city
         global_condition = cls._detect_condition(raw_text)
 
-        # IG-02 / IG-15 / IG-17: для публикаций Instagram результат специализированного текстового парсера
-        # InstagramPriceParser является окончательным (включая пустой список []), чтобы отклонённые
-        # им ложные цены (первый взнос, ежемесячный платёж, рассрочка) не попадали в старый fallback.
-        # Для многострочных прайсов Telegram (с заголовками моделей / SIM / цветами) также применяем
-        # InstagramPriceParser, чтобы сохранять все комплектации и цвета без потери.
-        # Обработка Vision/OCR при этом выполняется независимо в SocialOfferPipeline.
-        platform = str((observation.raw_metadata or {}).get("platform") or "").lower()
+        # IG-02 / IG-15 / IG-17 / TG-01..TG-03:
+        # Для Instagram результат специализированного парсера окончательный.
+        # Для Telegram применяем тот же универсальный парсер для многострочных прайсов И одиночных
+        # б/у карточек (АКБ/оценка/ПРОДАНО), сохраняя fallback на старый цикл для legacy-форматов с фасовкой.
+        platform = str(meta.get("platform") or "").lower()
         if platform == "instagram":
             from domain.instagram_price_parser import InstagramPriceParser
             ig_items = InstagramPriceParser.parse(
@@ -503,18 +508,29 @@ class SocialContentExtractor:
                         sim_config=it.sim_config,
                         color=it.color,
                         region_or_kit=it.region_or_kit,
+                        battery_pct=it.battery_pct,
+                        cosmetic_grade=it.cosmetic_grade,
+                        instance_id=it.instance_id,
                     )
                 )
             return candidates
 
-        if platform == "telegram" and len(lines) >= 3:
+        if platform == "telegram" and len(lines) >= 2:
             from domain.instagram_price_parser import InstagramPriceParser
             tg_items = InstagramPriceParser.parse(
                 raw_text,
                 default_city=global_city,
                 default_condition=global_condition,
             )
-            if len(tg_items) >= 2 and any(it.model_header or it.sim_config or it.color for it in tg_items):
+            is_rich_tg = (
+                (len(tg_items) >= 2 and any(it.model_header or it.sim_config or it.color or it.battery_pct for it in tg_items))
+                or (len(tg_items) == 1 and (tg_items[0].battery_pct or tg_items[0].cosmetic_grade or tg_items[0].availability == Availability.OUT_OF_STOCK))
+            )
+            if is_rich_tg:
+                # TG-03: одиночный б/у пост = отдельный физический экземпляр (post_id),
+                # чтобы два разных аппарата с одинаковой моделью/АКБ/ценой не затирали друг друга.
+                if len(tg_items) == 1 and tg_items[0].condition == Condition.USED and observation.post_id:
+                    tg_items[0].instance_id = f"post:{observation.post_id}"
                 for it in tg_items:
                     candidates.append(
                         ExtractedOfferCandidate(
@@ -534,6 +550,9 @@ class SocialContentExtractor:
                             sim_config=it.sim_config,
                             color=it.color,
                             region_or_kit=it.region_or_kit,
+                            battery_pct=it.battery_pct,
+                            cosmetic_grade=it.cosmetic_grade,
+                            instance_id=it.instance_id,
                         )
                     )
                 return candidates

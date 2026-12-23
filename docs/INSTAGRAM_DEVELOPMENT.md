@@ -1,4 +1,9 @@
-# KZ Price Hunter v6.99.0 — Универсальный сборщик цен из Instagram
+# KZ Price Hunter — Архив разработки Instagram (закрыто в v7.0.0)
+
+> **Статус (v7.0.0, 23.12.2026):** Автоматический сбор Instagram и развитие интеграции Meta Graph API **прекращены** по решению владельца проекта.  
+> - `@mobilnik_astana` удалён из источников автосбора, оставшиеся Instagram-источники отключены.  
+> - Специализированный блок Instagram и эндпоинты `/api/v2/admin/instagram/*` удалены из `/admin`.  
+> - **Сохранены и переиспользуются в Telegram (`docs/TELEGRAM_DEVELOPMENT.md`) и ручной загрузке прайсов:** история цен, данные продавцов, универсальный гибридный ИИ-парсер (`domain/instagram_price_parser.py`, `ai_router` `social_price_parse`) и Vision/OCR.
 
 Рабочий документ непрерывности разработки (`IG-01` → `IG-06`).
 Последнее обновление: **23.12.2026** · Базовая версия: **`v6.98.1`** (`0c8744fca3`) · Репозиторий: `/home/molthun/kzph-stand` · Прод: `https://shop.bogdanets.kz`.

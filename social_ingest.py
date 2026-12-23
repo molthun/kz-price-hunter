@@ -301,6 +301,7 @@ async def ingest_due_sources(
     """Последовательно обходит включённые источники, у которых наступило расписание (по умолчанию 6 ч)."""
     from datetime import datetime, timezone
     from database import get_connection
+    from domain.social_connector import SocialPlatform
     now_dt = datetime.now(timezone.utc)
     conn = get_connection()
     try:
@@ -310,7 +311,9 @@ async def ingest_due_sources(
 
     due = [
         src for src in all_enabled
-        if (not platform or src.platform == platform) and _source_is_due(src, interval_hours, now_dt)
+        if src.platform != SocialPlatform.INSTAGRAM
+        and (not platform or src.platform == platform)
+        and _source_is_due(src, interval_hours, now_dt)
     ][:max(1, int(limit))]
 
     results: List[IngestResult] = []

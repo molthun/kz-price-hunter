@@ -320,6 +320,7 @@ CREATE TABLE IF NOT EXISTS social_sources (
     url TEXT DEFAULT '',
     seller_id TEXT DEFAULT '',
     channel_id TEXT DEFAULT '',
+    city TEXT DEFAULT '',
     enabled INTEGER DEFAULT 1,
     last_fetch_at TEXT,
     last_status TEXT DEFAULT 'PENDING',

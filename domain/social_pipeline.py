@@ -383,10 +383,16 @@ class SocialOfferPipeline:
                     "sim_config": cand.sim_config,
                     "color": cand.color,
                     "region_or_kit": cand.region_or_kit,
+                    "battery_pct": getattr(cand, "battery_pct", None),
+                    "cosmetic_grade": getattr(cand, "cosmetic_grade", None),
+                    "instance_id": getattr(cand, "instance_id", None),
                 }.items() if v
             }
             if variant_attrs:
                 payload["variant"] = variant_attrs
+        # TG-03: если позиция помечена как «ПРОДАНО» (OUT_OF_STOCK), деактивируем предложение в каталоге,
+        # сохраняя запись и историю цен.
+        is_sold_out = (cand.availability == Availability.OUT_OF_STOCK)
         offer = Offer(
             id=existing.id if existing else f"off_soc_{uuid.uuid4().hex[:12]}",
             product_id=product.id,
@@ -402,7 +408,7 @@ class SocialOfferPipeline:
             published_at=observation.published_at,
             observed_at=observed_at,
             expires_at=expires_at,
-            is_active=True,
+            is_active=(not is_sold_out),
             raw_payload=payload,
         )
         saved = self.offers.save_or_update(offer)
@@ -470,7 +476,10 @@ class SocialOfferPipeline:
                 _has_unparsed_commercial_lines,
                 parse_with_ai_router_async,
             )
+            source_city = str(meta.get("source_city") or "").strip()
             default_city = SocialContentExtractor._detect_city(observation.text)
+            if default_city == "Все" and source_city:
+                default_city = source_city
             default_cond = SocialContentExtractor._detect_condition(observation.text)
             rule_items = InstagramPriceParser.parse(
                 observation.text, default_city=default_city, default_condition=default_cond

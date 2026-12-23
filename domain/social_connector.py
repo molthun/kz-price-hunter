@@ -75,6 +75,7 @@ class SocialSource:
     url: str = ""
     seller_id: str = ""
     channel_id: str = ""
+    city: str = ""
     enabled: bool = True
     last_fetch_at: Optional[str] = None
     last_status: str = "PENDING"
@@ -90,6 +91,7 @@ class SocialSource:
             "url": self.url,
             "seller_id": self.seller_id,
             "channel_id": self.channel_id,
+            "city": self.city,
             "enabled": self.enabled,
             "last_fetch_at": self.last_fetch_at,
             "last_status": self.last_status,
@@ -100,19 +102,21 @@ class SocialSource:
 
     @classmethod
     def from_row(cls, row: Any) -> "SocialSource":
+        row_get = row.get if hasattr(row, "get") else (lambda k, d=None: row[k] if k in row.keys() else d)
         return cls(
             id=row["id"],
             platform=row["platform"],
             handle=row["handle"],
-            url=row.get("url") or "",
-            seller_id=row.get("seller_id") or "",
-            channel_id=row.get("channel_id") or "",
-            enabled=bool(row.get("enabled", 1)),
-            last_fetch_at=row.get("last_fetch_at"),
-            last_status=row.get("last_status") or "PENDING",
-            last_error=row.get("last_error") or "",
-            created_at=row.get("created_at") or utc_now_iso(),
-            updated_at=row.get("updated_at") or utc_now_iso(),
+            url=row_get("url") or "",
+            seller_id=row_get("seller_id") or "",
+            channel_id=row_get("channel_id") or "",
+            city=row_get("city") or "",
+            enabled=bool(row_get("enabled", 1)),
+            last_fetch_at=row_get("last_fetch_at"),
+            last_status=row_get("last_status") or "PENDING",
+            last_error=row_get("last_error") or "",
+            created_at=row_get("created_at") or utc_now_iso(),
+            updated_at=row_get("updated_at") or utc_now_iso(),
         )
 
 
@@ -262,6 +266,32 @@ class TelegramChannelConnector:
                 post_url=f"https://t.me/{handle}/{post_id}",
             ))
         return posts
+
+    def check_access(self, handle: str) -> Dict[str, Any]:
+        """TG-01: Проверяет доступность публичного Telegram-канала через https://t.me/s/<handle>."""
+        try:
+            normalized = normalize_handle(self.platform, handle)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "handle": str(handle or "")}
+        url = f"https://t.me/s/{normalized}"
+        try:
+            posts = self.fetch(normalized)
+        except ConnectorRateLimited as exc:
+            return {"ok": False, "handle": normalized, "url": url, "error": f"Ограничение запросов: {exc}"}
+        except ConnectorUnavailable as exc:
+            return {"ok": False, "handle": normalized, "url": url, "error": str(exc)}
+        except Exception as exc:
+            return {"ok": False, "handle": normalized, "url": url, "error": f"Ошибка чтения: {type(exc).__name__}"}
+        latest = posts[-1] if posts else None
+        return {
+            "ok": True,
+            "handle": normalized,
+            "url": url,
+            "posts_sample": len(posts),
+            "latest_post_id": latest.post_id if latest else None,
+            "latest_post_at": latest.published_at if latest else None,
+            "latest_preview": (latest.text[:240] if latest and latest.text else ""),
+        }
 
 
 class InstagramConnector:
@@ -488,6 +518,7 @@ def posts_to_observations(
                 "post_url": post.post_url or (f"https://t.me/{handle}/{post.post_id}"
                                               if platform == SocialPlatform.TELEGRAM else ""),
                 "source_id": source.id,
+                "source_city": (source.city or "").strip(),
                 "content_hash": content_hash,
             },
         ))

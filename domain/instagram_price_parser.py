@@ -59,10 +59,13 @@ class InstagramPriceItem:
     confidence: float = 0.85
     raw_line: str = ""
     source_kind: str = "rules"  # "rules" | "ai_fallback"
+    battery_pct: Optional[str] = None
+    cosmetic_grade: Optional[str] = None
+    instance_id: Optional[str] = None
 
     def variant_key(self) -> str:
-        """Стабильный ключ комплектации (IG-08 / IG-17 / IG-25): различает модель, память, SIM,
-        цветовую группу (независимо от порядка перечисления цветов), регион и состояние."""
+        """Стабильный ключ комплектации (IG-08 / IG-17 / IG-25 / TG-03): различает модель, память, SIM,
+        цветовую группу (независимо от порядка перечисления цветов), регион, состояние и экземпляр б/у (АКБ/оценка)."""
         base_source = self.model_header.strip() if (self.model_header and self.model_header.strip()) else self.title
         if not self.model_header and self.color:
             # Убираем несортированный цвет из базы title, чтобы перестановка цветов не меняла variant_key
@@ -76,6 +79,9 @@ class InstagramPriceItem:
             _canonical_color_key(self.color),
             (self.region_or_kit or "").lower(),
             (self.condition or Condition.NEW).lower(),
+            (f"bat:{self.battery_pct}" if self.battery_pct else ""),
+            (f"grade:{self.cosmetic_grade}" if self.cosmetic_grade else ""),
+            (f"inst:{self.instance_id}" if self.instance_id else ""),
         ]
         return "|".join(p for p in parts if p)
 
@@ -201,10 +207,15 @@ _SHORT_MODEL_SUBHEADER_RE = re.compile(
     re.I,
 )
 
-# Память: 12/256GB, 8/256, 256GB, 512 гб, 1TB, 2 ТБ, 256 (в начале строки)
+# Память: 12/256GB, 8/256, 256GB, 512 гб, 128b (опечатка), 1TB, 2 ТБ, 256 (в начале строки)
 _RAM_ROM_RE = re.compile(r"\b(4|6|8|12|16|18|24|32|36|48|64)\s*/\s*(64|128|256|512|1024|2048)\s*(?:gb|гб|tb|тб)?\b", re.I)
-_STORAGE_EXPLICIT_RE = re.compile(r"\b(32|64|128|256|512)\s*(?:gb|гб)\b|\b([124])\s*(?:tb|тб)\b", re.I)
+_STORAGE_EXPLICIT_RE = re.compile(r"\b(32|64|128|256|512)\s*(?:gb|гб|b\b)|\b([124])\s*(?:tb|тб)\b", re.I)
 _STORAGE_BARE_START_RE = re.compile(r"^(?:[-•*▪️▫️🔹🔸✅⚡🔥📱💻⌚🎧\s]*)(64|128|256|512|1024)(?=\s*(?:gb|гб|\b))", re.I)
+
+# TG-03: Б/У экземпляры (процент АКБ, внешняя оценка 9/10..10/10) и отметки «ПРОДАНО»
+_BATTERY_PCT_RE = re.compile(r"(?i)(?:🔋\s*|акб\s*|батаре[яи]\s*)?\b([5-9]\d|100)\s*%")
+_COSMETIC_GRADE_RE = re.compile(r"(?i)(?:внешн\w*\s+состояни\w*|состояни\w*)\s*[:\-]?\s*(\d{1,2}\s*/\s*10)")
+_SOLD_MARKER_RE = re.compile(r"(?i)(?:❌\s*)?(?:\bпродан[оа]?\b|\bсатылды\b|\bsold\b|\bнет\s+в\s+наличии\b|\bбронь\b)")
 
 # SIM / eSIM конфигурации (строгий порядок: сначала «без физ. SIM / только eSIM», затем комбинированные!)
 _SIM_PATTERNS: Tuple[Tuple[re.Pattern, str], ...] = (
@@ -268,8 +279,8 @@ _COLOR_WORDS_RE = re.compile(
     r"glacier|burgundy|obsidian|porcelain|hazel|aloe|amber|cobalt|onyx|marble|navy|emerald|crimson|"
     r"wine|maroon|plum|terracotta|champagne|copper|coral|peach|olive|sand|ivory|pearl|mocha|indigo|cyan|turquoise|"
     r"desert|natural|black|white|blue|green|red|yellow|purple|violet|gray|grey|orange|beige|cream|bronze|mint|"
-    r"ч[её]рн(?:ый|ая|ое|ые)|бел(?:ый|ая|ое|ые)|син(?:ий|яя|ее|ие)|голуб(?:ой|ая|ое)|"
-    r"зел[её]н(?:ый|ая|ое)|красн(?:ый|ая|ое)|розов(?:ый|ая|ое)|золотист(?:ый|ая)|золот(?:ой|ая)|"
+    r"ч[её]рн(?:ый|ая|ое|ые)|бел(?:ый|ая|ое|ые)|[сc]ин(?:ий|яя|ее|ие)|голуб(?:ой|ая|ое)|"
+    r"зел[её]н+(?:ый|ая|ое)|красн(?:ый|ая|ое)|розов(?:ый|ая|ое)|золотист(?:ый|ая)|золот(?:ой|ая)|"
     r"серебрист(?:ый|ая)|сер(?:ый|ая|ое)|фиолетов(?:ый|ая)|титан(?:овый|овая)?|песочн(?:ый|ая)|"
     r"натуральн(?:ый|ая)|графит(?:овый)?|бежев(?:ый|ая)|оранжев(?:ый|ая)|ж[её]лт(?:ый|ая)|"
     r"бордов(?:ый|ая|ое)|бургунди|изумрудн(?:ый|ая)|лавандов(?:ый|ая)|мятн(?:ый|ая)|кремов(?:ый|ая)|"
@@ -675,6 +686,9 @@ class InstagramPriceParser:
         current_header_storage: Optional[str] = None
         current_header_color: Optional[str] = None
         current_header_region: Optional[str] = None
+        current_header_battery: Optional[str] = None
+        current_header_grade: Optional[str] = None
+        post_sold = False
         items: List[InstagramPriceItem] = []
         last_item_can_take_next_color = False
 
@@ -699,6 +713,8 @@ class InstagramPriceParser:
                     current_header_storage = None
                     current_header_color = None
                     current_header_region = None
+                    current_header_battery = None
+                    current_header_grade = None
                 continue
 
             prices = _extract_prices_from_line(
@@ -714,10 +730,38 @@ class InstagramPriceParser:
                     current_header_storage = None
                     current_header_color = None
                     current_header_region = None
+                    current_header_battery = None
+                    current_header_grade = None
                     continue
                 cleaned = _clean_header_text(work_line)
                 if not cleaned or _URL_RE.search(work_line):
                     last_item_can_take_next_color = False
+                    continue
+
+                # 0a. Отдельная строка «ПРОДАНО» / «❌ ПРОДАНО» / «САТЫЛДЫ» (TG-03)
+                if _SOLD_MARKER_RE.search(cleaned) and not _HEADER_BRAND_OR_TYPE_RE.search(cleaned):
+                    post_sold = True
+                    last_item_can_take_next_color = False
+                    continue
+
+                # 0b. Отдельная строка «Внешнее состояние 10/10» (TG-03)
+                m_grade = _COSMETIC_GRADE_RE.search(cleaned)
+                if m_grade and not _HEADER_BRAND_OR_TYPE_RE.search(cleaned):
+                    grade_val = re.sub(r"\s+", "", m_grade.group(1))
+                    if items and not items[-1].cosmetic_grade and items[-1].condition == Condition.USED:
+                        items[-1].cosmetic_grade = grade_val
+                    else:
+                        current_header_grade = grade_val
+                    if not _COND_NEW_RE.search(cleaned):
+                        current_header_cond = Condition.USED
+                    continue
+
+                # 0c. Отдельная строка процента АКБ («89%», «🔋 77%», «АКБ 83%») (TG-03)
+                m_bat = _BATTERY_PCT_RE.search(cleaned)
+                if m_bat and len(cleaned) <= 24 and not _HEADER_BRAND_OR_TYPE_RE.search(cleaned):
+                    current_header_battery = f"{m_bat.group(1)}%"
+                    if not _COND_NEW_RE.search(cleaned):
+                        current_header_cond = Condition.USED
                     continue
 
                 # 1. Цвета на следующей строке после товара (IG-07 / IG-12)
@@ -779,6 +823,8 @@ class InstagramPriceParser:
                     current_header_storage, _ = _extract_storage_and_ram(cleaned)
                     current_header_color = _extract_colors(cleaned)
                     current_header_region = _extract_region_or_kit(cleaned)
+                    current_header_battery = None
+                    current_header_grade = None
                     continue
 
                 # 5. Полный заголовок модели («🔥 iPhone 16 Pro Max (новые)», «📱 Samsung Galaxy S25 Ultra»)
@@ -797,6 +843,8 @@ class InstagramPriceParser:
                     current_header_storage, _ = _extract_storage_and_ram(cleaned)
                     current_header_color = _extract_colors(cleaned)
                     current_header_region = _extract_region_or_kit(cleaned)
+                    current_header_battery = None
+                    current_header_grade = None
                 continue
 
             # === Строка с ценой ===
@@ -829,7 +877,21 @@ class InstagramPriceParser:
             sim_cfg = _extract_sim_config(left) or _extract_sim_config(right) or current_header_sim
             region_kit = _extract_region_or_kit(left) or _extract_region_or_kit(right) or current_header_region
             color = _extract_colors(left) or _extract_colors(right) or current_header_color
+            m_bat_line = _BATTERY_PCT_RE.search(work_line)
+            battery_pct = (f"{m_bat_line.group(1)}%" if m_bat_line else None) or current_header_battery
+            m_grade_line = _COSMETIC_GRADE_RE.search(work_line)
+            cosmetic_grade = (re.sub(r"\s+", "", m_grade_line.group(1)) if m_grade_line else None) or current_header_grade
+            line_sold = bool(_SOLD_MARKER_RE.search(work_line))
+            line_avail = Availability.OUT_OF_STOCK if line_sold else Availability.IN_STOCK
+
+            # Убираем префикс АКБ («72%-» / «🔋 72%») из left, чтобы не попадал в fallback_left
+            left_clean = _BATTERY_PCT_RE.sub("", left).strip(" :-–—•*·,")
+            if left_clean != left:
+                left = left_clean
+
             line_cond = _detect_condition(left, default=_detect_condition(right, default=current_header_cond))
+            if (battery_pct or cosmetic_grade) and line_cond == Condition.NEW and not _COND_NEW_RE.search(work_line):
+                line_cond = Condition.USED
             line_city = _detect_city(left, default=_detect_city(right, default=post_city))
 
             has_own_model = bool(_HEADER_BRAND_OR_TYPE_RE.search(left))
@@ -912,12 +974,16 @@ class InstagramPriceParser:
                     region_or_kit=region_kit,
                     condition=line_cond,
                     city=line_city,
-                    availability=Availability.IN_STOCK,
+                    availability=line_avail,
                     confidence=0.9 if (used_header or has_own_model) else 0.75,
                     raw_line=raw_line,
                     source_kind="rules",
+                    battery_pct=battery_pct,
+                    cosmetic_grade=cosmetic_grade,
                 )
             )
+            current_header_battery = None
+            current_header_grade = None
             if line_has_phone:
                 last_item_can_take_next_color = False
                 current_brand_family = None
@@ -930,7 +996,10 @@ class InstagramPriceParser:
             else:
                 last_item_can_take_next_color = True
 
-        # IG-08: Дедупликация по полному (variant_key, price) — разные модели, память, SIM и цвета
+        if post_sold and len(items) == 1:
+            items[0].availability = Availability.OUT_OF_STOCK
+
+        # IG-08: Дедупликация по полному (variant_key, price) — разные модели, память, SIM, цвета и б/у экземпляры
         # сохраняются отдельно даже при совпадении цены (например 910 000 или 1 140 000).
         deduped: List[InstagramPriceItem] = []
         seen = set()
