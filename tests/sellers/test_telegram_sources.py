@@ -957,6 +957,97 @@ class TestTelegramV701AcceptanceFixes(unittest.TestCase):
         self.assertTrue(offer_ctx["selected_offer"]["needs_availability_check"])
         self.assertEqual(offer_ctx["selected_offer"]["availability_label"], "Уточнить наличие")
 
+    def test_tg15_iphone_16_and_16e_never_mix_in_keys_tiers_or_same_variant_ids(self):
+        from model_matching import _family_key, extract_canonical_key
+        from domain.product_options import model_tier, same_variant_ids
+
+        k16 = extract_canonical_key("Смартфон Apple iPhone 16 128GB Black")
+        k16e = extract_canonical_key("Смартфон Apple iPhone 16e 128GB White (MD1R4)")
+        self.assertEqual(k16, "apple:iphone 16:128gb")
+        self.assertEqual(k16e, "apple:iphone 16e:128gb")
+        self.assertNotEqual(_family_key("iPhone 16 128GB"), _family_key("iPhone 16e 128GB"))
+
+        self.assertEqual(model_tier("Apple iPhone 16 128GB"), frozenset())
+        self.assertEqual(model_tier("Apple iPhone 16e 128GB"), frozenset({"e"}))
+        siblings = [
+            {"id": "p16", "title": "Смартфон Apple iPhone 16 128GB Black"},
+            {"id": "p16e", "title": "Смартфон Apple iPhone 16e 128GB White"},
+        ]
+        self.assertEqual(same_variant_ids("Смартфоны", "Смартфон Apple iPhone 16 128GB Black", siblings), ["p16"])
+        self.assertEqual(same_variant_ids("Смартфоны", "Смартфон Apple iPhone 16e 128GB White", siblings), ["p16e"])
+
+    def test_tg16_rebind_offer_product_moves_price_history_and_keeps_offer_id(self):
+        from repositories.offer_repo import OfferRepository
+        conn = _make_memory_db()
+        _seed_fourmobile(conn)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO canonical_products (id, canonical_key, title, category, created_at, updated_at) VALUES ('p_old', 'apple:iphone 16:128gb', 'Apple iPhone 16 128GB', 'Смартфоны', ?, ?)",
+            (now_iso, now_iso),
+        )
+        conn.execute(
+            "INSERT INTO canonical_products (id, canonical_key, title, category, created_at, updated_at) VALUES ('p_new', 'apple:iphone 16e:128gb', 'Apple iPhone 16e 128GB', 'Смартфоны', ?, ?)",
+            (now_iso, now_iso),
+        )
+        conn.execute(
+            """
+            INSERT INTO offers (
+                id, product_id, seller_id, channel_id, external_sku, url,
+                price, currency, city, condition, availability, is_active, observed_at, created_at, updated_at
+            ) VALUES (
+                'off_16e_1', 'p_old', 'seller_fourmobile', 'chan_fourmobile_telegram_formobilekz',
+                'SOC-16E-1', 'https://t.me/formobilekz/4145',
+                195000, 'KZT', 'Караганда', 'USED', 'in_stock', 1, ?, ?, ?
+            )
+            """,
+            (now_iso, now_iso, now_iso),
+        )
+        repo = OfferRepository(conn)
+        repo.add_price_observation("off_16e_1", 195000.0, None, now_iso)
+        conn.commit()
+
+        moved = repo.rebind_offer_product("off_16e_1", "p_new")
+        conn.commit()
+        self.assertEqual(moved, 1)
+
+        off_row = conn.execute("SELECT id, product_id, external_sku FROM offers WHERE id = 'off_16e_1'").fetchone()
+        self.assertEqual(off_row["product_id"], "p_new")
+        self.assertEqual(off_row["external_sku"], "SOC-16E-1")
+
+        old_hist = conn.execute("SELECT COUNT(*) FROM offer_price_history WHERE product_id = 'p_old'").fetchone()[0]
+        new_hist = conn.execute("SELECT COUNT(*) FROM offer_price_history WHERE product_id = 'p_new' AND offer_id = 'off_16e_1'").fetchone()[0]
+        self.assertEqual(old_hist, 0)
+        self.assertEqual(new_hist, 1)
+
+    def test_tg17_and_tg18_classifier_fills_metadata_and_normalizes_title_colors(self):
+        conn = _make_memory_db()
+        src = _seed_fourmobile(conn)
+        post = FetchedPost(
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="formobilekz",
+            post_id="4145",
+            post_url="https://t.me/formobilekz/4145",
+            text="📱\niPhone 16E 128Gb зелённый\n🔋\n95%\n💵\n195 000₸",
+            published_at="2026-12-20T10:00:00+00:00",
+        )
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[post]):
+            res = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(res.active_offers, 1)
+
+        cp = conn.execute(
+            """
+            SELECT cp.title, cp.brand, cp.model, cp.category
+            FROM offers o JOIN canonical_products cp ON cp.id = o.product_id
+            WHERE o.url = 'https://t.me/formobilekz/4145'
+            """
+        ).fetchone()
+        self.assertEqual(cp["brand"], "Apple")
+        self.assertEqual(cp["category"], "Смартфоны")
+        self.assertIsNotNone(cp["model"])
+        self.assertIn("16e", cp["title"])
+        self.assertIn("128GB", cp["title"])
+        self.assertNotIn("зелённый", cp["title"])
+
     def test_tg12_service_emojis_stripped_from_normalized_titles(self):
         cases = [
             "iPhone 15 Pro 128GB 💵 345 000 ₸",

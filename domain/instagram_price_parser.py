@@ -588,10 +588,16 @@ _STORAGE_TYPO_FIX_RE = re.compile(r"\b(32|64|128|256|512|1024)\s*[bб]\b", re.I)
 
 
 def _normalize_storage_typos(text: str) -> str:
-    """TG-09: исправляет опечатки объёма памяти (128b / 256б → 128GB / 256GB), исключая дубли вроде '128b 128GB'."""
+    """TG-09 / TG-18: нормализует объём памяти (128b / 128Gb / 128Гб → 128GB), суффикс 16E → 16e и опечатки цветов."""
     if not text:
         return text
-    return _STORAGE_TYPO_FIX_RE.sub(r"\1GB", text)
+    out = _STORAGE_TYPO_FIX_RE.sub(r"\1GB", text)
+    out = re.sub(r"\b(\d{2,4})\s*(?:gb|гб)\b", r"\1GB", out, flags=re.I)
+    out = re.sub(r"\b(\d)\s*(?:tb|тб)\b", r"\1TB", out, flags=re.I)
+    out = re.sub(r"\b(1[5-9])\s*E\b", r"\1e", out)
+    out = re.sub(r"зелённый", "зелёный", out, flags=re.I)
+    out = re.sub(r"cиний", "синий", out, flags=re.I)  # латинская 'c' -> кириллическая 'с'
+    return out
 
 
 def is_sold_status_text(text: str) -> bool:

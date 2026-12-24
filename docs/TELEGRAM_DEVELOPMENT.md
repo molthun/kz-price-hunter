@@ -1,7 +1,13 @@
-# ✈️ Разработка универсального сборщика цен из Telegram (v7.0.5)
+# ✈️ Разработка универсального сборщика цен из Telegram (v7.0.6)
 
-**Статус:** Реализовано (TG-01–TG-14)  
+**Статус:** Реализовано (TG-01–TG-18)  
 **Пилотный магазин:** `4mobile` (`seller_fourmobile`), канал [`https://t.me/s/formobilekz`](https://t.me/s/formobilekz) (г. Караганда, `full_summary_enabled=1`); прямой канал `chan_fourmobile_direct` — г. Астана.
+
+## 7. Доработки по приёмке v7.0.5 (TG-15–TG-18)
+- **TG-15 (P0):** `model_tier()` в `domain/product_options.py` выделяет `16e` (`{"e"}`), разделяя `iPhone 16` и `iPhone 16e` на всех уровнях каталога (включая `Breezy.kz`, семейства и таблицы сравнения).
+- **TG-16 (P0):** `OfferRepository.save_or_update()` и `rebind_offer_product()` синхронизируют `offer_price_history.product_id` при перепривязке `offer.id`, исключая чужие цены из исторического минимума.
+- **TG-17 (P1):** `SocialOfferPipeline._product_for()` использует существующий `CatalogClassifier` для заполнения `brand`, `model`, `category` у всех новых и исправленных карточек.
+- **TG-18 (P1):** компактный `.detail-img-box.is-empty` для мобильного первого экрана, разделение «предложение магазина» vs «частное объявление», бейдж `✈️ Telegram`, нормализация `16e`/`GB`/цветов и контраст в светлой/тёмной темах.
 
 ## 6. Исправления по эксплуатационной приёмке v7.0.4 (TG-13–TG-14)
 - **TG-13 (P0):** в `model_matching._family_key()` поддержаны суффиксы `16e` / `Air`; в `SocialOfferPipeline._is_compatible_canonical_product()` запрещена склейка с `Demo`, бандлами/подарками (`+`), несовместимыми SIM (`eSIM` vs `Dual SIM`), другими моделями и мусорными заголовками.

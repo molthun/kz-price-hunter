@@ -1858,6 +1858,49 @@
       border: 1px solid var(--border-color);
     }
 
+    .detail-img-box.is-empty {
+      height: 104px;
+      padding: 10px 14px;
+      flex-direction: column;
+      gap: 6px;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+      text-align: center;
+    }
+
+    .detail-img-box.is-empty .detail-img {
+      max-height: 44px;
+      opacity: 0.55;
+    }
+
+    @media (max-width: 767px) {
+      .detail-img-box.is-empty {
+        height: 76px;
+        flex-direction: row;
+        justify-content: center;
+        gap: 10px;
+      }
+      .detail-img-box.is-empty .detail-img {
+        max-height: 36px;
+      }
+    }
+
+    .history-channel-badge.badge-telegram {
+      background: rgba(14, 165, 233, 0.14);
+      color: #0369a1;
+      border: 1px solid rgba(14, 165, 233, 0.35);
+    }
+
+    [data-theme="dark"] .history-channel-badge.badge-telegram {
+      background: rgba(56, 189, 248, 0.16);
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.38);
+    }
+
+    .detail-condition-notice {
+      color: var(--text-main);
+    }
+
     .detail-img {
       max-width: 100%;
       max-height: 100%;
@@ -13990,7 +14033,13 @@
           } else if (conds.has('REFURBISHED')) {
             condNoticeEl.innerHTML = '<strong>♻️ Восстановленный товар (Trade-in / Refurbished):</strong> проверен и восстановлен продавцом. Уточняйте состояние и гарантию в описании и на странице магазина.';
           } else if (conds.has('USED')) {
-            condNoticeEl.innerHTML = '<strong>🔄 Товар Б/У:</strong> частное объявление. Фотографии и описание — только от этого объявления. Проверяйте состояние перед покупкой.';
+            const refOff = selected || offers.find(o => String(o.condition || '').toUpperCase() === 'USED') || offers[0];
+            const isPriv = Boolean(refOff && refOff.is_private_seller);
+            if (isPriv) {
+              condNoticeEl.innerHTML = '<strong>🔄 Товар Б/У:</strong> частное объявление. Фотографии и описание — только от этого объявления. Проверяйте состояние перед покупкой.';
+            } else {
+              condNoticeEl.innerHTML = '<strong>🔄 Товар Б/У:</strong> предложение магазина. Проверяйте состояние, АКБ и комплектацию перед покупкой.';
+            }
           }
           condNoticeEl.hidden = false;
         } else {
@@ -14131,6 +14180,21 @@
     function stepProductPhoto(direction){selectProductPhoto(productPhotoIndex+direction);}
     function updateProductPhoto(){
       const url=productPhotoUrls[productPhotoIndex],dialog=document.getElementById('productPhotoDialog');
+      const imgBox=document.querySelector('.detail-img-box');
+      if(imgBox){
+        imgBox.classList.toggle('is-empty', !url);
+        let hint=imgBox.querySelector('.detail-no-photo-hint');
+        if(!url){
+          if(!hint){
+            hint=document.createElement('span');
+            hint.className='detail-no-photo-hint';
+            hint.textContent='Фото доступно на странице продавца';
+            imgBox.appendChild(hint);
+          }
+        } else if(hint){
+          hint.remove();
+        }
+      }
       document.getElementById('detailMainImg').src=url||getSvgPlaceholder();document.getElementById('detailPhotoOpen').disabled=!url;
       ['detailPhotoPrev','detailPhotoNext','productPhotoPrev','productPhotoNext'].forEach(id=>document.getElementById(id).hidden=productPhotoUrls.length<2);
       document.getElementById('detailPhotoStatus').textContent=url?(productPhotoIndex+1)+' / '+productPhotoUrls.length+' фото'+(productPhotoUrls.length===1?' · У источника пока одно фото':''):'Фото пока не получены';
@@ -14564,7 +14628,7 @@
             <td>
               <div class="seller-cell-title">
                 <a href="/offer/${escapeHtml(encodeURIComponent(off.id))}" onclick="navigateTo(event,this.getAttribute('href'))" style="color:inherit;">${escapeHtml(off.seller_name || 'Магазин')}</a>
-                <span class="channel-badge">${escapeHtml(off.channel_name || off.channel_type || 'Web')}</span>
+                <span class="channel-badge${String(off.channel_type || '').toLowerCase() === 'telegram' ? ' badge-telegram' : ''}">${escapeHtml(String(off.channel_type || '').toLowerCase() === 'telegram' ? '✈️ Telegram' : (off.channel_name || off.channel_type || 'Web'))}</span>
               </div>
               ${off.gift !== null && off.gift !== undefined ? '<div class="offer-gift" title="Подарок от магазина">🎁 ' + escapeHtml(off.gift ? 'Подарок: ' + off.gift : 'С подарком') + '</div>' : ''}
               <div class="seller-facts">${factsHtml}</div>
@@ -14601,6 +14665,12 @@
       }
       if (cn.includes('ozon') || ct.includes('ozon')) {
         return '<span class="history-channel-badge badge-ozon">Ozon</span>';
+      }
+      if (cn.includes('telegram') || ct === 'telegram') {
+        return '<span class="history-channel-badge badge-telegram">✈️ Telegram</span>';
+      }
+      if (cn.includes('instagram') || ct === 'instagram') {
+        return '<span class="history-channel-badge badge-web">Instagram</span>';
       }
       return '<span class="history-channel-badge badge-web">Прямой сайт</span>';
     }

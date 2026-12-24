@@ -300,11 +300,49 @@ class SocialOfferPipeline:
                     if not ok2:
                         canonical_key = f"k2:social:{hashlib.sha256(title.lower().encode('utf-8')).hexdigest()[:12]}"
 
+        # TG-17: используем существующий классификатор проекта (CatalogClassifier) для
+        # достоверных brand, model и category у новых и исправленных канонических карточек.
+        cls_brand: Optional[str] = None
+        cls_model: Optional[str] = None
+        cls_category: str = SOCIAL_DEFAULT_CATEGORY
+        try:
+            from catalog_classifier import CatalogClassifier
+            clf = CatalogClassifier()
+            cls_res = clf.classify_rules(title)
+            if cls_res is not None:
+                cls_brand = cls_res.brand or clf.extract_brand(title)
+                cls_category = cls_res.category_name or SOCIAL_DEFAULT_CATEGORY
+                cls_model = cls_res.model or clf.extract_clean_model(title, brand=cls_brand, category=cls_category)
+            else:
+                cls_brand = clf.extract_brand(title)
+                cls_model = clf.extract_clean_model(title, brand=cls_brand, category=cls_category)
+        except Exception:
+            pass
+
         product = self.products.get_or_create_canonical(
             canonical_key=canonical_key,
             title=title,
-            category=SOCIAL_DEFAULT_CATEGORY,
+            category=cls_category,
+            brand=cls_brand,
+            model=cls_model,
         )
+        # Если карточка уже существовала с пустыми brand/model или «Без категории» — дозаполняем.
+        need_meta_update = (
+            (cls_brand and not product.brand)
+            or (cls_model and not product.model)
+            or (cls_category != SOCIAL_DEFAULT_CATEGORY and product.category in ("", SOCIAL_DEFAULT_CATEGORY, "Разное"))
+        )
+        if need_meta_update:
+            new_brand = product.brand or cls_brand
+            new_model = product.model or cls_model
+            new_cat = cls_category if product.category in ("", SOCIAL_DEFAULT_CATEGORY, "Разное") else product.category
+            self.products.execute(
+                "UPDATE canonical_products SET brand = ?, model = ?, category = ?, updated_at = ? WHERE id = ?",
+                (new_brand, new_model, new_cat, utc_now_iso(), product.id),
+            )
+            product.brand = new_brand
+            product.model = new_model
+            product.category = new_cat
         return product, [t for t in dict.fromkeys((clean_title, raw_title)) if t], pack
 
     def _resolve_canonical_product(self, raw_title: str, basis: Optional[Dict[str, Any]] = None) -> CanonicalProduct:

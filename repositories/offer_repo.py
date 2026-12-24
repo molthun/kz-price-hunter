@@ -96,8 +96,34 @@ class OfferRepository(BaseRepository):
             now,
         )
         self.execute(sql, params)
+        # TG-16: синхронизируем принадлежность исторических наблюдений при смене product_id
+        self.execute(
+            """
+            UPDATE offer_price_history
+            SET product_id = ?
+            WHERE offer_id = ? AND COALESCE(product_id, '') != ?
+            """,
+            (offer.product_id, offer.id, offer.product_id),
+        )
         offer.updated_at = now
         return offer
+
+    def rebind_offer_product(self, offer_id: str, new_product_id: str) -> int:
+        """TG-16: атомарно перепривязывает предложение и все его исторические наблюдения к new_product_id,
+        сохраняя offer.id, external_sku и все реальные наблюдения цены."""
+        self.execute(
+            "UPDATE offers SET product_id = ?, updated_at = ? WHERE id = ?",
+            (new_product_id, utc_now_iso(), offer_id),
+        )
+        cur = self.execute(
+            """
+            UPDATE offer_price_history
+            SET product_id = ?
+            WHERE offer_id = ? AND COALESCE(product_id, '') != ?
+            """,
+            (new_product_id, offer_id, new_product_id),
+        )
+        return int(cur.rowcount or 0)
 
     def add_price_observation(
         self,

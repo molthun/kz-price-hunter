@@ -235,9 +235,15 @@ _TIER_RE = re.compile(
 _TIER_ALIASES = {"про": "pro", "плюс": "plus", "+": "plus", "макс": "max", "ультра": "ultra", "лайт": "lite", "мини": "mini"}
 
 
+_IPHONE_E_TIER_RE = re.compile(r"(?:iphone|айфон)\s*1[5-9]\s*e(?![a-zа-я0-9])", re.I)
+
+
 def model_tier(title: Any) -> frozenset:
-    """Уточнения модели в названии: {"pro", "plus"}."""
-    found = (a or b for a, b in _TIER_RE.findall(split_added_product(title)[0]))
+    """Уточнения модели в названии: {"pro", "plus"}, а также {"e"} для iPhone 16e (TG-15)."""
+    base = split_added_product(title)[0]
+    found = [a or b for a, b in _TIER_RE.findall(base)]
+    if _IPHONE_E_TIER_RE.search(base):
+        found.append("e")
     return frozenset(_TIER_ALIASES.get(word.lower(), word.lower()) for word in found)
 
 
