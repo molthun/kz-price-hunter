@@ -404,7 +404,7 @@
       <div class="shop-tools">
         <input type="search" id="shopSearch" placeholder="Название или сайт" aria-label="Поиск магазина">
         <button type="button" class="main" onclick="openShop()">Добавить магазин</button>
-        <a href="/partner" target="_blank" rel="noopener noreferrer" style="margin-left:auto; text-decoration:none; font-weight:600;">🏪 Открыть Кабинет магазина (/partner) ↗</a>
+        <a href="/partner" target="_blank" rel="noopener noreferrer" style="margin-left:auto; text-decoration:none; font-weight:600; display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;"><span>🏪 Открыть Кабинет магазина</span><span style="white-space:nowrap;">(/partner)&nbsp;↗</span></a>
       </div>
       <div id="partnerClaimsBox" style="margin:10px 0 14px; padding:10px 12px; border:1px solid var(--border, #e2e8f0); border-radius:10px; display:none;">
         <div style="font-weight:700; margin-bottom:6px;">Заявки владельцев магазинов (Управление / Opt-out)</div>
@@ -466,7 +466,7 @@
           }
         </style>
         <summary class="tg-summary">
-          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.3)</span></span>
+          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.4)</span></span>
           <span id="tgStatusBadge" class="tg-status-pill">Автосбор Telegram активен</span>
         </summary>
         <div class="tg-body">
@@ -3913,7 +3913,7 @@
             ${uncHtml}
           </div>
           <div class="tg-source-actions">
-            <button type="button" class="btn-secondary" onclick="toggleTelegramFullSummary('${_tgEsc(s.id)}', ${s.full_summary_enabled ? 'false' : 'true'})">${s.full_summary_enabled ? 'Сводка: выкл' : 'Сводка: вкл'}</button>
+            <button type="button" class="btn-secondary" onclick="toggleTelegramFullSummary('${_tgEsc(s.id)}', ${s.full_summary_enabled ? 'false' : 'true'})">${s.full_summary_enabled ? 'Выключить сводку' : 'Включить сводку'}</button>
             <button type="button" class="btn-secondary" onclick="runTelegramSourceFetch('${_tgEsc(s.id)}')">Собрать</button>
             <button type="button" class="btn-secondary" onclick="toggleTelegramSource('${_tgEsc(s.id)}', ${s.enabled ? 'false' : 'true'})">${s.enabled ? 'Отключить' : 'Включить'}</button>
           </div>

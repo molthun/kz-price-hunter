@@ -110,7 +110,9 @@ class AggregatedOffer:
 def offer_availability_check(row: Dict[str, Any]) -> Dict[str, Any]:
     """TG-11: определяет, требует ли предложение уточнения наличия (пропущено в полных сводках,
     но не подтверждено как проданное). Покупателю показывается «Уточнить наличие»."""
-    payload = row.get("raw_payload_json") or "{}"
+    payload = row.get("raw_payload_json")
+    if payload is None or payload == "":
+        payload = row.get("raw_payload") or "{}"
     if isinstance(payload, str):
         try:
             payload = json.loads(payload)

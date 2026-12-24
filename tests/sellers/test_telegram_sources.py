@@ -751,6 +751,87 @@ class TestTelegramV701AcceptanceFixes(unittest.TestCase):
         self.assertEqual(meta.get("missing_from_summaries_count", 0), 0)
         self.assertIsNone(meta.get("availability_check_status"))
 
+    def test_tg11_showcase_and_search_serialization_availability_statuses(self):
+        import json
+        from domain.seller_showcase import group_seller_offers_by_product
+        now_iso = datetime.now(timezone.utc).isoformat()
+        raw_offers = [
+            {
+                "id": "off_confirmed",
+                "product_id": "prod_1",
+                "product_title": "iPhone 15 128GB",
+                "channel_id": "chan_tg",
+                "channel_name": "4mobile Telegram",
+                "channel_type": "telegram",
+                "price": 200000.0,
+                "condition": "USED",
+                "availability": "in_stock",
+                "city": "Караганда",
+                "url": "https://t.me/formobilekz/4273",
+                "observed_at": now_iso,
+                "is_active": 1,
+                "raw_payload_json": json.dumps({
+                    "availability_check_status": "confirmed",
+                    "needs_availability_check": False,
+                    "missing_from_summaries_count": 0,
+                }),
+            },
+            {
+                "id": "off_unconfirmed",
+                "product_id": "prod_2",
+                "product_title": "iPhone 13 128GB",
+                "channel_id": "chan_tg",
+                "channel_name": "4mobile Telegram",
+                "channel_type": "telegram",
+                "price": 180000.0,
+                "condition": "USED",
+                "availability": "in_stock",
+                "city": "Караганда",
+                "url": "https://t.me/formobilekz/4047",
+                "observed_at": now_iso,
+                "is_active": 1,
+                "raw_payload_json": json.dumps({
+                    "availability_check_status": "unconfirmed",
+                    "needs_availability_check": False,
+                    "missing_from_summaries_count": 1,
+                }),
+            },
+            {
+                "id": "off_needs_verif",
+                "product_id": "prod_3",
+                "product_title": "iPhone 14 Pro 256GB",
+                "channel_id": "chan_tg",
+                "channel_name": "4mobile Telegram",
+                "channel_type": "telegram",
+                "price": 310000.0,
+                "condition": "USED",
+                "availability": "in_stock",
+                "city": "Караганда",
+                "url": "https://t.me/formobilekz/3570",
+                "observed_at": now_iso,
+                "is_active": 1,
+                "raw_payload_json": json.dumps({
+                    "availability_check_status": "needs_verification",
+                    "needs_availability_check": True,
+                    "missing_from_summaries_count": 2,
+                }),
+            },
+        ]
+        grouped = group_seller_offers_by_product(raw_offers)
+        by_offer_id = {ch["offer_id"]: ch for grp in grouped for ch in grp["channels"]}
+
+        self.assertFalse(by_offer_id["off_confirmed"]["needs_availability_check"])
+        self.assertEqual(by_offer_id["off_confirmed"]["availability_label"], "")
+        self.assertTrue(by_offer_id["off_confirmed"]["is_purchasable"])
+
+        self.assertTrue(by_offer_id["off_unconfirmed"]["needs_availability_check"])
+        self.assertEqual(by_offer_id["off_unconfirmed"]["availability_label"], "Уточнить наличие")
+        self.assertTrue(by_offer_id["off_unconfirmed"]["is_purchasable"])
+
+        self.assertTrue(by_offer_id["off_needs_verif"]["needs_availability_check"])
+        self.assertEqual(by_offer_id["off_needs_verif"]["availability_label"], "Уточнить наличие")
+        self.assertTrue(by_offer_id["off_needs_verif"]["is_purchasable"])
+
     def test_tg12_service_emojis_stripped_from_normalized_titles(self):
         cases = [
             "iPhone 15 Pro 128GB 💵 345 000 ₸",

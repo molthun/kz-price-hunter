@@ -88,6 +88,8 @@ def group_seller_offers_by_product(offers_with_details: List[Dict[str, Any]], no
         grp["conditions"].add(condition)
         grp["cities"].add(city)
         prov = build_offer_provenance(row, now=now)
+        from domain.search_core import offer_availability_check
+        avail_check = offer_availability_check(row)
 
         grp["channels"].append({
             "offer_id": row.get("id"),
@@ -99,6 +101,8 @@ def group_seller_offers_by_product(offers_with_details: List[Dict[str, Any]], no
             "old_price": old_price,
             "condition": condition,
             "availability": row.get("availability") or "in_stock",
+            "needs_availability_check": avail_check["needs_availability_check"],
+            "availability_label": avail_check["availability_label"],
             "city": city,
             "url": str(row.get("url") or "").strip(),
             "external_sku": row.get("external_sku"),

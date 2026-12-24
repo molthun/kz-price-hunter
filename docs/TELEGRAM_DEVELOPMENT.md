@@ -1,4 +1,4 @@
-# ✈️ Разработка универсального сборщика цен из Telegram (v7.0.3)
+# ✈️ Разработка универсального сборщика цен из Telegram (v7.0.4)
 
 **Статус:** Реализовано (TG-01–TG-12)  
 **Пилотный магазин:** `4mobile` (`seller_fourmobile`), канал [`https://t.me/s/formobilekz`](https://t.me/s/formobilekz) (г. Караганда, `full_summary_enabled=1`); прямой канал `chan_fourmobile_direct` — г. Астана.
