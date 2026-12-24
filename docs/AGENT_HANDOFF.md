@@ -1,6 +1,6 @@
 # Текущая передача KZ Price Hunter
 
-Обновлено 24.12.2026 (`v7.0.9`, ветка `candidate/v7.0.9`, база `v7.0.8` `619840bc09` + ТЗ `6dd0d4756b`). [Правила команды](../AGENTS.md) · [Эксплуатация](OPERATIONS.md) · [План](DEVELOPMENT_PLAN.md).
+Обновлено 24.12.2026 (`v7.0.10`, ветка `candidate/v7.0.10`, исправления `TG-29–TG-33` по аудиту Codex `v7.0.9`). [Правила команды](../AGENTS.md) · [Эксплуатация](OPERATIONS.md) · [План](DEVELOPMENT_PLAN.md).
 
 ## Действующая модель
 
@@ -10,6 +10,11 @@
 - **Хост-локальные файлы (не коммитить и не откатывать):** `catalog_classifier.py`, `deploy/prod-host/ai_switch.sh`, `deploy/prod-host/gpu_probe.sh`, `docker-compose.stand.yml`.
 
 ## Состояние на дату записи
+
+- **24.12.2026, Antigravity — `v7.0.10` (`candidate/v7.0.10`, закрытие блокеров `TG-29–TG-33` по аудиту Codex; без push в `main` и без изменения живого сервера/БД):**
+  - Исправлены все 5 блокеров `TG-29–TG-33`: подключение ИИ к штатному сбору `classifieds` и строгий валидатор evidence + защита `process_observation_async` от повторного открытия терминальных отклонений; идемпотентная медиа-догрузка существующих `4mobile` и retry с backoff (`_backfill_missing_offer_media`); очистка удалённых фото/гарантии, перепривязка модели с историей и деактивация отменённых позиций; доверенный парсинг футера, стабильные ключи без индекса, отклонение `#обмен` с числовой ценой, модерация конфликта города; исключение private `NEW` из `best_new_price`, создание площадки барахолки в `/admin`, блокировка `fcntl.flock` и регламент `scripts/cleanup_telegram_media.py`.
+  - Поднят изолированный стенд-кандидат `kzph-candidate-7010` на отдельном порту `35599` (временная БД с реальными постами `itbazarkzchannel` + кешированными фото + `4mobile` + без фото, без scheduler/бота и без касания живой БД) для ручной проверки Codex в Chrome.
+  - **Далее Codex:** независимая техническая и браузерная приёмка `candidate/v7.0.10`. Живой сервер (`v7.0.8`) и `origin/main` не изменялись.
 
 - **24.12.2026, Antigravity — `v7.0.9` (`candidate/v7.0.9`, TG-22–TG-28: «IT Барахолка KZ» и универсальные фото Telegram; без push в `main` и без изменения живого сервера/БД):**
   - Реализованы `TG-22–TG-28` строго по `docs/TG_ITBAZAR_MEDIA_PLAN.md`: пагинация и защита ошибок `TelegramChannelConnector`, обратносуместимые поля `source_mode`/`per_post_city`/`max_pages` в `social_sources`, парсер/фильтр `domain/telegram_classifieds_parser.py` с фолбэком на `ai_router` (`social_price_parse`, локальный `qwen3.5:9b`, проверен вживую `0.99 с`), стабильная идентичность `cls:<ns>:<orig_post_id>:<item_key>` и изоляция комплектов ПК, универсальный SSRF-безопасный кеш фото `TelegramMediaStore` (`/api/media/telegram/{filename}`, SHA-256 дедуп, миниатюры `480px`, бюджет диска, уборка сирот), обновление раздела Telegram в `/admin` и галереи `/offer/<id>`.

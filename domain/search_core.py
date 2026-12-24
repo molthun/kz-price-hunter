@@ -1269,7 +1269,8 @@ class SearchCore:
             s.min_price if s.min_price is not None else float("inf"),
         ))
 
-        new_purchasable = [o for o in purchasable_offers if o.condition == Condition.NEW]
+        # TG-33: частные NEW-объявления барахолок не смешиваются с магазинными минимумами NEW
+        new_purchasable = [o for o in purchasable_offers if o.condition == Condition.NEW and not o.is_private_seller]
         used_purchasable = [o for o in purchasable_offers if o.condition in (Condition.USED, Condition.REFURBISHED, Condition.OPEN_BOX)]
 
         min_p = min(o.price for o in purchasable_offers) if purchasable_offers else None

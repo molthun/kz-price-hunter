@@ -545,7 +545,13 @@ class SocialOfferPipeline:
             observation.raw_metadata = meta
             return sold_updated
 
+        meta = observation.raw_metadata or {}
+        is_classifieds_obs = str(meta.get("source_mode") or "store").strip().lower() == "classifieds"
         if not candidates:
+            # TG-31: если ранее опубликованное объявление барахолки отредактировали до #куплю / невалидной цены,
+            # деактивируем ТОЛЬКО предложения этого точного объявления (сохраняя историю и не трогая других продавцов).
+            if is_classifieds_obs and observation.post_id:
+                self._deactivate_post_offers(channel_id, observation, keep_offer_ids=set())
             return []
 
         saved_offers: List[Offer] = []
@@ -571,6 +577,13 @@ class SocialOfferPipeline:
                 raise
             if saved:
                 saved_offers.append(saved)
+
+        # TG-31: если из многотоварного объявления барахолки удалили одну из позиций при правке,
+        # деактивируем только исчезнувшие позиции этого поста (сохраняя историю).
+        if is_classifieds_obs and observation.post_id:
+            self._deactivate_post_offers(
+                channel_id, observation, keep_offer_ids={o.id for o in saved_offers}
+            )
 
         # TG-11: безопасная проверка актуальности по последовательным полным ежедневным сводкам
         # (не применяется к частичным публикациям и не помечает товар проданным только по отсутствию).
@@ -688,6 +701,53 @@ class SocialOfferPipeline:
                     (json.dumps(payload, ensure_ascii=False), offer.id),
                 )
 
+    def _deactivate_post_offers(
+        self,
+        channel_id: str,
+        observation: ContentObservation,
+        *,
+        keep_offer_ids: set,
+    ) -> int:
+        """TG-31: деактивирует устаревшие/отменённые позиции конкретного объявления без каскадного удаления."""
+        post_id = str(observation.post_id or "").strip()
+        meta = observation.raw_metadata or {}
+        orig_ns = str(meta.get("original_namespace") or meta.get("handle") or "").strip().lower()
+        orig_pid = str(meta.get("original_post_id") or "").strip()
+        cls_prefix = f"cls:{orig_ns}:{orig_pid}:%" if (orig_ns and orig_pid) else ""
+        if cls_prefix:
+            rows = self.offers.fetchall(
+                """
+                SELECT id FROM offers
+                WHERE channel_id = ? AND is_active = 1
+                  AND (
+                    COALESCE(json_extract(raw_payload_json, '$.source_post_id'), '') = ?
+                    OR LOWER(COALESCE(json_extract(raw_payload_json, '$.variant_key'), '')) LIKE ?
+                  )
+                """,
+                (channel_id, post_id, cls_prefix),
+            )
+        else:
+            rows = self.offers.fetchall(
+                """
+                SELECT id FROM offers
+                WHERE channel_id = ? AND is_active = 1
+                  AND COALESCE(json_extract(raw_payload_json, '$.source_post_id'), '') = ?
+                """,
+                (channel_id, post_id),
+            )
+        deactivated = 0
+        now_ts = utc_now_iso()
+        for r in rows:
+            oid = r["id"]
+            if oid in keep_offer_ids:
+                continue
+            self.offers.execute(
+                "UPDATE offers SET is_active = 0, availability = ?, updated_at = ? WHERE id = ?",
+                (Availability.OUT_OF_STOCK, now_ts, oid),
+            )
+            deactivated += 1
+        return deactivated
+
     def _write_line(
         self,
         observation: ContentObservation,
@@ -704,6 +764,20 @@ class SocialOfferPipeline:
         post_id = str(observation.post_id or "")
         post_time = self._post_time(observation)
         extra_meta = dict(getattr(cand, "extra_meta", None) or {})
+        # TG-32: конфликт города / флаг модерации не выпускается как подтверждённое активное предложение
+        if extra_meta.get("needs_moderation"):
+            mod_list = list(meta.get("moderation_items") or [])
+            mod_list.append({
+                "title": cand.raw_title,
+                "price": cand.price,
+                "city": cand.city,
+                "reason": str(extra_meta.get("moderation_reason") or "needs_moderation"),
+                "post_id": post_id,
+            })
+            meta["moderation_items"] = mod_list
+            observation.raw_metadata = meta
+            return None
+
         product, titles, pack = self._product_for(
             cand.raw_title,
             basis,
@@ -891,13 +965,22 @@ class SocialOfferPipeline:
             if merged_variant:
                 payload["variant"] = merged_variant
 
-        # TG-27: привязка локальных фото строго к одиночному экземпляру.
-        # Для многострочных прайсов/сводок общая иллюстрация не назначается каждому товару;
-        # существующие фото одиночного поста (напр. 4mobile) сохраняются при последующих сводках без фото.
+        # TG-27 / TG-31: привязка локальных фото строго к одиночному экземпляру.
+        # Отличаем обновление оригинала (удаление фото автором) от многострочной сводки и временного сбоя загрузки.
         cached_media = meta.get("cached_media")
+        media_fetch_failed = bool(meta.get("media_fetch_failed"))
+        post_has_media_urls = bool(observation.media_urls)
         offer_media: List[Dict[str, Any]] = []
         if not is_multiline_summary and isinstance(cached_media, list) and cached_media:
             offer_media = [m for m in cached_media if isinstance(m, dict) and m.get("url")]
+        elif is_multiline_summary or media_fetch_failed or (not same_post and not is_classifieds):
+            if existing is not None:
+                prev_media = (existing.raw_payload or {}).get("media")
+                if isinstance(prev_media, list) and prev_media:
+                    offer_media = list(prev_media)
+        elif not post_has_media_urls:
+            # Автор удалил фото из того же объявления -> не оставляем старые кадры
+            offer_media = []
         elif existing is not None:
             prev_media = (existing.raw_payload or {}).get("media")
             if isinstance(prev_media, list) and prev_media:
@@ -907,15 +990,29 @@ class SocialOfferPipeline:
         if offer_media:
             payload["media"] = offer_media
             offer_image_url = str(offer_media[0].get("url") or "") or None
-        elif existing is not None and existing.image_url:
+        elif (is_multiline_summary or media_fetch_failed) and existing is not None and existing.image_url:
             offer_image_url = existing.image_url
+
+        # TG-31: при смене модели в редактируемом объявлении cls: перепривязываем offer и историю к новой карточке
+        target_product_id = (
+            existing.product_id
+            if (existing and cand_instance_id.startswith("post:"))
+            else product.id
+        )
+        if existing and cand_instance_id.startswith("cls:") and existing.product_id != product.id:
+            self.offers.rebind_offer_product(existing.id, product.id)
 
         # TG-03 / TG-06: если позиция помечена как «ПРОДАНО» (OUT_OF_STOCK), деактивируем предложение в каталоге,
         # сохраняя запись и историю цен.
         is_sold_out = (availability == Availability.OUT_OF_STOCK)
+        offer_warranty = (
+            (str(extra_meta.get("warranty_note") or "")[:120] or None)
+            if is_classifieds
+            else (str(extra_meta.get("warranty_note") or "")[:120] or (existing.warranty if existing else None))
+        )
         offer = Offer(
             id=existing.id if existing else f"off_soc_{uuid.uuid4().hex[:12]}",
-            product_id=existing.product_id if (existing and (cand_instance_id.startswith("post:") or cand_instance_id.startswith("cls:"))) else product.id,
+            product_id=target_product_id,
             seller_id=seller_id,
             channel_id=channel_id,
             external_sku=external_sku,
@@ -926,7 +1023,7 @@ class SocialOfferPipeline:
             condition=condition,
             availability=availability,
             city=city,
-            warranty=str(extra_meta.get("warranty_note") or "")[:120] or (existing.warranty if existing else None),
+            warranty=offer_warranty,
             published_at=observation.published_at,
             observed_at=observed_at,
             expires_at=expires_at,
@@ -934,6 +1031,21 @@ class SocialOfferPipeline:
             raw_payload=payload,
         )
         saved = self.offers.save_or_update(offer)
+        # TG-31: OfferRepository.save_or_update использует COALESCE для image_url/warranty,
+        # поэтому при явном удалении фото или гарантии в том же объявлении очищаем поля явно.
+        if (
+            existing is not None
+            and offer_image_url is None
+            and existing.image_url
+            and not post_has_media_urls
+            and not is_multiline_summary
+            and not media_fetch_failed
+        ):
+            self.offers.execute("UPDATE offers SET image_url = NULL WHERE id = ?", (saved.id,))
+            saved.image_url = None
+        if existing is not None and is_classifieds and offer_warranty is None and existing.warranty:
+            self.offers.execute("UPDATE offers SET warranty = NULL WHERE id = ?", (saved.id,))
+            saved.warranty = None
         if record_history:
             self.offers.add_price_observation(saved.id, price, old_price, observed_at)
         self.offers.execute("DELETE FROM social_offer_titles WHERE offer_id = ?", (saved.id,))
@@ -989,6 +1101,17 @@ class SocialOfferPipeline:
             from domain.instagram_price_parser import is_sold_status_text
             if is_sold_status_text(observation.text or ""):
                 return self.process_candidates(observation, [])
+
+        # TG-29: для режима classifieds используем ТОЛЬКО общую безопасную ветку барахолки
+        # (правила -> при неоднозначности ИИ) и НИКОГДА не проваливаемся в InstagramPriceParser/Vision
+        # для терминально отклонённых постов (#куплю, подписки, услуги, обмен).
+        if str(meta.get("platform") or "").lower() == "telegram" and str(meta.get("source_mode") or "store").strip().lower() == "classifieds":
+            candidates = await SocialContentExtractor.extract_classifieds_candidates_async(
+                observation,
+                use_ai=True,
+                config=config,
+            )
+            return self.process_candidates(observation, candidates)
 
         # 1. Детерминированные текстовые кандидаты (< 1 мс)
         candidates = list(SocialContentExtractor.extract_candidates(observation))

@@ -325,23 +325,41 @@ class TelegramMediaStore:
             "budget_bytes": self.budget_bytes,
         }
 
+    def _lock_path(self) -> Path:
+        self.root.mkdir(parents=True, exist_ok=True)
+        return self.root / ".media.lock"
+
+    def _with_lock(self, fn):
+        import fcntl
+        lock_file = self._lock_path()
+        with open(lock_file, "a+") as fh:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            try:
+                return fn()
+            finally:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
     def store_bytes(self, raw: bytes) -> Dict[str, str]:
-        """Валидирует, перекодирует и сохраняет изображение (дедуп по SHA-256)."""
+        """Валидирует, перекодирует и сохраняет изображение (дедуп по SHA-256, защита от гонок с cleanup)."""
         full_bytes, thumb_bytes = prepare_image_and_thumb(raw)
         digest = hashlib.sha256(full_bytes).hexdigest()
         full_path, thumb_path = self._paths_for_hash(digest)
-        if not full_path.exists() or not thumb_path.exists():
-            stats = self.cache_stats()
-            needed = len(full_bytes) + len(thumb_bytes)
-            if stats["total_bytes"] + needed > self.budget_bytes:
-                raise MediaError("disk_budget_exceeded")
-            full_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_full = full_path.with_suffix(".tmp")
-            tmp_thumb = thumb_path.with_suffix(".tmp")
-            tmp_full.write_bytes(full_bytes)
-            tmp_thumb.write_bytes(thumb_bytes)
-            tmp_full.replace(full_path)
-            tmp_thumb.replace(thumb_path)
+
+        def _write():
+            if not full_path.exists() or not thumb_path.exists():
+                stats = self.cache_stats()
+                needed = len(full_bytes) + len(thumb_bytes)
+                if stats["total_bytes"] + needed > self.budget_bytes:
+                    raise MediaError("disk_budget_exceeded")
+                full_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp_full = full_path.with_suffix(".tmp")
+                tmp_thumb = thumb_path.with_suffix(".tmp")
+                tmp_full.write_bytes(full_bytes)
+                tmp_thumb.write_bytes(thumb_bytes)
+                tmp_full.replace(full_path)
+                tmp_thumb.replace(thumb_path)
+
+        self._with_lock(_write)
         return {
             "hash": digest,
             "url": f"/api/media/telegram/{digest}.jpg",
@@ -425,29 +443,36 @@ class TelegramMediaStore:
                 )
             ).result()
 
-    def cleanup_orphans(self, conn: Any) -> int:
-        """Безопасная уборка непривязанных к предложениям медиафайлов."""
+    def cleanup_orphans(self, conn: Any, *, dry_run: bool = False) -> int:
+        """Безопасная уборка непривязанных к предложениям медиафайлов под эксклюзивной блокировкой."""
         if not self.root.exists():
             return 0
-        referenced = set()
-        rows = conn.execute(
-            "SELECT image_url, raw_payload_json FROM offers WHERE image_url LIKE '/api/media/telegram/%' OR raw_payload_json LIKE '%/api/media/telegram/%'"
-        ).fetchall()
-        hash_re = re.compile(r"/api/media/telegram/([0-9a-f]{64})(?:_thumb)?\.jpg")
-        for r in rows:
-            for col in (r[0], r[1]):
-                if col:
-                    for m in hash_re.finditer(str(col)):
-                        referenced.add(m.group(1))
-        removed = 0
-        for p in list(self.root.rglob("*.jpg")):
-            if not p.is_file():
-                continue
-            digest = p.name[:64]
-            if digest not in referenced:
-                try:
-                    p.unlink()
-                    removed += 1
-                except OSError:
-                    pass
-        return removed
+
+        def _do_cleanup() -> int:
+            referenced = set()
+            rows = conn.execute(
+                "SELECT image_url, raw_payload_json FROM offers WHERE image_url LIKE '/api/media/telegram/%' OR raw_payload_json LIKE '%/api/media/telegram/%'"
+            ).fetchall()
+            hash_re = re.compile(r"/api/media/telegram/([0-9a-f]{64})(?:_thumb)?\.jpg")
+            for r in rows:
+                for col in (r[0], r[1]):
+                    if col:
+                        for m in hash_re.finditer(str(col)):
+                            referenced.add(m.group(1))
+            removed = 0
+            for p in list(self.root.rglob("*.jpg")):
+                if not p.is_file():
+                    continue
+                digest = p.name[:64]
+                if digest not in referenced:
+                    if not dry_run:
+                        try:
+                            p.unlink()
+                            removed += 1
+                        except OSError:
+                            pass
+                    else:
+                        removed += 1
+            return removed
+
+        return self._with_lock(_do_cleanup)

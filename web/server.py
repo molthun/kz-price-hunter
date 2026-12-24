@@ -4030,6 +4030,7 @@ async def admin_telegram_source_add_handler(request):
         return web.json_response({"ok": False, "error": "Некорректный JSON"}, status=400)
     raw_handle = str((body or {}).get("handle") or "").strip()
     seller_id = str((body or {}).get("seller_id") or "").strip()
+    seller_name = str((body or {}).get("seller_name") or "").strip()
     city = str((body or {}).get("city") or "").strip()
     source_mode = str((body or {}).get("source_mode") or "store").strip().lower()
     if source_mode not in ("store", "classifieds"):
@@ -4042,48 +4043,65 @@ async def admin_telegram_source_add_handler(request):
         handle = normalize_handle(SocialPlatform.TELEGRAM, raw_handle)
     except ValueError as exc:
         return web.json_response({"ok": False, "error": str(exc)}, status=400)
-    if not seller_id:
-        return web.json_response({"ok": False, "error": "Выберите магазин (продавца)"}, status=400)
+    if not seller_id and not (source_mode == "classifieds" and seller_name):
+        return web.json_response({"ok": False, "error": "Выберите магазин (продавца) или укажите название площадки барахолки"}, status=400)
 
     def _create(conn):
         from repositories.social_source_repo import SocialSourceRepository
         from repositories.seller_repo import SellerRepository
         from repositories.channel_repo import ChannelRepository
-        from domain.models import Channel, ChannelType
+        from domain.models import Channel, ChannelType, Seller
 
         seller_repo = SellerRepository(conn)
-        seller = seller_repo.get_by_id(seller_id)
-        if not seller:
-            return None, "Продавец не найден"
+        if seller_id:
+            seller = seller_repo.get_by_id(seller_id)
+            if not seller:
+                return None, "Продавец не найден"
+            eff_seller_id = seller.id
+        else:
+            # TG-33: идемпотентное создание единой площадки агрегатора для режима барахолки
+            slug = re.sub(r"[^a-z0-9]+", "-", handle.lower()).strip("-")[:32] or "classifieds"
+            eff_seller_id = f"seller_cls_{slug}"
+            seller = seller_repo.get_by_id(eff_seller_id)
+            if not seller:
+                seller = Seller(
+                    id=eff_seller_id,
+                    slug=f"cls-{slug}",
+                    name=seller_name[:80],
+                    domain=f"t.me/{handle}",
+                    is_active=True,
+                    metadata={"type": "classifieds_aggregator", "handle": handle},
+                )
+                seller_repo.save_or_update(seller)
 
         # Ищем существующий Telegram-канал этого handle у этого продавца или создаём новый канал
         channel_url = f"https://t.me/{handle}"
         existing_ch = conn.execute(
             "SELECT id FROM channels WHERE seller_id = ? AND (LOWER(base_url) = LOWER(?) OR LOWER(external_store_id) = LOWER(?))",
-            (seller_id, channel_url, handle),
+            (eff_seller_id, channel_url, handle),
         ).fetchone()
         if existing_ch:
             channel_id = existing_ch["id"]
         else:
-            slug = re.sub(r"[^a-z0-9]+", "_", (seller.slug or seller_id).lower()).strip("_")[:24] or "seller"
+            slug = re.sub(r"[^a-z0-9]+", "_", (seller.slug or eff_seller_id).lower()).strip("_")[:24] or "seller"
             h_slug = re.sub(r"[^a-z0-9]+", "_", handle.lower()).strip("_")[:24]
             channel_id = f"chan_{slug}_telegram_{h_slug}"
             ch = Channel(
                 id=channel_id,
-                seller_id=seller_id,
+                seller_id=eff_seller_id,
                 channel_type=ChannelType.TELEGRAM,
                 name=f"{seller.name} Telegram (@{handle})",
                 external_store_id=handle,
                 base_url=channel_url,
                 is_active=True,
-                metadata={"city": city} if city else {},
+                metadata={"city": city} if (city and source_mode != "classifieds") else {"source_mode": source_mode},
             )
             ChannelRepository(conn).save_or_update(ch)
 
         src = SocialSourceRepository(conn).add_source(
             platform=SocialPlatform.TELEGRAM,
             handle=handle,
-            seller_id=seller_id,
+            seller_id=eff_seller_id,
             channel_id=channel_id,
             city="" if source_mode == "classifieds" else city,
             enabled=enabled,
@@ -4097,6 +4115,28 @@ async def admin_telegram_source_add_handler(request):
     if err:
         return web.json_response({"ok": False, "error": err}, status=404)
     return web.json_response({"ok": True, "source": src_dict})
+
+
+@routes.post("/api/v2/admin/telegram/media/cleanup")
+@require_admin
+async def admin_telegram_media_cleanup_handler(request):
+    """TG-33: регламентная уборка непривязанных локальных фото Telegram (dry_run по умолчанию)."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    dry_run = bool((body or {}).get("dry_run", True))
+
+    def _run(conn):
+        from domain.social_media import TelegramMediaStore
+        store = TelegramMediaStore()
+        before = store.cache_stats()
+        removed = store.cleanup_orphans(conn, dry_run=dry_run)
+        after = store.cache_stats()
+        return {"ok": True, "dry_run": dry_run, "orphan_files": removed, "before": before, "after": after}
+
+    res = await asyncio.to_thread(_with_db, _run)
+    return web.json_response(res)
 
 
 @routes.post("/api/v2/admin/telegram/sources/{source_id}/toggle")

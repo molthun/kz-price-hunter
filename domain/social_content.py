@@ -455,6 +455,145 @@ class SocialContentExtractor:
         return "Все"
 
     @classmethod
+    def _classifieds_result_to_candidates(
+        cls,
+        observation: ContentObservation,
+        parsed_cls: Any,
+    ) -> List[ExtractedOfferCandidate]:
+        meta = dict(observation.raw_metadata or {})
+        handle = str(meta.get("handle") or "").strip().lstrip("@")
+        ch_url = str(meta.get("post_url") or "").strip()
+        if parsed_cls.rejection is not None:
+            meta["classifieds_rejection"] = {
+                "post_id": parsed_cls.rejection.post_id,
+                "reason": parsed_cls.rejection.reason,
+                "title_preview": parsed_cls.rejection.title_preview,
+                "original_url": parsed_cls.rejection.original_url,
+            }
+        else:
+            meta.pop("classifieds_rejection", None)
+        observation.raw_metadata = meta
+
+        ns = parsed_cls.original_namespace or handle or "tg"
+        orig_pid = parsed_cls.original_post_id or str(observation.post_id or "")
+        out: List[ExtractedOfferCandidate] = []
+        for item in parsed_cls.items:
+            inst_key = f"cls:{ns}:{orig_pid}:{item.item_key}"
+            out.append(
+                ExtractedOfferCandidate(
+                    raw_title=item.title,
+                    price=item.price,
+                    condition=item.condition,
+                    city=item.city,
+                    availability=item.availability,
+                    confidence=item.confidence,
+                    expires_at=observation.expires_at,
+                    raw_snippet=item.raw_snippet,
+                    is_unit_price=bool(item.unit and item.unit != "шт"),
+                    quantity=float(item.quantity) if item.quantity else None,
+                    unit=item.unit,
+                    variant_key=inst_key,
+                    instance_id=inst_key,
+                    extra_meta={
+                        "is_classifieds": True,
+                        "is_private_seller": True,
+                        "is_bundle": item.is_bundle,
+                        "condition_confirmed": item.condition_confirmed,
+                        "warranty_note": item.warranty_note,
+                        "defect_note": item.defect_note,
+                        "needs_moderation": item.needs_moderation,
+                        "moderation_reason": item.moderation_reason,
+                        "original_post_url": parsed_cls.original_url or ch_url,
+                        "channel_post_url": ch_url,
+                        "topic": parsed_cls.topic or str(meta.get("topic") or ""),
+                        "ai_assisted": item.ai_assisted,
+                    },
+                )
+            )
+        return out
+
+    @classmethod
+    async def extract_classifieds_candidates_async(
+        cls,
+        observation: ContentObservation,
+        *,
+        use_ai: bool = True,
+        config: Optional[Dict[str, Any]] = None,
+    ) -> List[ExtractedOfferCandidate]:
+        """TG-29: единая асинхронная ветка разбора classifieds (правила -> при неоднозначности ИИ)."""
+        from domain.telegram_classifieds_parser import TelegramClassifiedsParser
+
+        meta = observation.raw_metadata or {}
+        handle = str(meta.get("handle") or "").strip().lstrip("@")
+        ch_url = str(meta.get("post_url") or "").strip()
+        if use_ai:
+            parsed_cls = await TelegramClassifiedsParser.parse_with_ai_fallback(
+                observation.text or "",
+                post_id=str(observation.post_id or ""),
+                channel_handle=handle,
+                channel_post_url=ch_url,
+                config=config,
+            )
+        else:
+            parsed_cls = TelegramClassifiedsParser.parse(
+                observation.text or "",
+                post_id=str(observation.post_id or ""),
+                channel_handle=handle,
+                channel_post_url=ch_url,
+            )
+        return cls._classifieds_result_to_candidates(observation, parsed_cls)
+
+    @classmethod
+    def extract_classifieds_candidates(
+        cls,
+        observation: ContentObservation,
+        *,
+        use_ai: bool = True,
+        config: Optional[Dict[str, Any]] = None,
+    ) -> List[ExtractedOfferCandidate]:
+        """TG-29: единая синхронная ветка разбора classifieds для штатного sync-сбора."""
+        from domain.telegram_classifieds_parser import TelegramClassifiedsParser
+
+        meta = observation.raw_metadata or {}
+        handle = str(meta.get("handle") or "").strip().lstrip("@")
+        ch_url = str(meta.get("post_url") or "").strip()
+        parsed_cls = TelegramClassifiedsParser.parse(
+            observation.text or "",
+            post_id=str(observation.post_id or ""),
+            channel_handle=handle,
+            channel_post_url=ch_url,
+        )
+        if use_ai and not parsed_cls.items and parsed_cls.needs_ai_fallback:
+            import asyncio
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                parsed_cls = asyncio.run(
+                    TelegramClassifiedsParser.parse_with_ai_fallback(
+                        observation.text or "",
+                        post_id=str(observation.post_id or ""),
+                        channel_handle=handle,
+                        channel_post_url=ch_url,
+                        config=config,
+                    )
+                )
+            else:
+                import concurrent.futures
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                    parsed_cls = pool.submit(
+                        lambda: asyncio.run(
+                            TelegramClassifiedsParser.parse_with_ai_fallback(
+                                observation.text or "",
+                                post_id=str(observation.post_id or ""),
+                                channel_handle=handle,
+                                channel_post_url=ch_url,
+                                config=config,
+                            )
+                        )
+                    ).result()
+        return cls._classifieds_result_to_candidates(observation, parsed_cls)
+
+    @classmethod
     def extract_candidates(cls, observation: ContentObservation) -> List[ExtractedOfferCandidate]:
         """
         Parses observation text line by line or block by block to find product offers.
@@ -523,63 +662,10 @@ class SocialContentExtractor:
             if meta.get("reply_to_post_id") and is_sold_status_text(raw_text):
                 return []
 
-            # TG-22–TG-26: режим барахолки (classifieds / per_post_city) использует
-            # специализированный парсер частных объявлений, не затрагивая 4mobile.
+            # TG-22–TG-26 / TG-29: режим барахолки (classifieds / per_post_city) использует
+            # общую безопасную ветку разбора частных объявлений, не затрагивая 4mobile.
             if str(meta.get("source_mode") or "store").strip().lower() == "classifieds":
-                from domain.telegram_classifieds_parser import TelegramClassifiedsParser
-
-                handle = str(meta.get("handle") or "").strip().lstrip("@")
-                ch_url = str(meta.get("post_url") or "").strip()
-                parsed_cls = TelegramClassifiedsParser.parse(
-                    raw_text,
-                    post_id=str(observation.post_id or ""),
-                    channel_handle=handle,
-                    channel_post_url=ch_url,
-                )
-                if parsed_cls.rejection is not None:
-                    meta["classifieds_rejection"] = {
-                        "post_id": parsed_cls.rejection.post_id,
-                        "reason": parsed_cls.rejection.reason,
-                        "title_preview": parsed_cls.rejection.title_preview,
-                        "original_url": parsed_cls.rejection.original_url,
-                    }
-                    observation.raw_metadata = meta
-                ns = parsed_cls.original_namespace or handle or "tg"
-                orig_pid = parsed_cls.original_post_id or str(observation.post_id or "")
-                for item in parsed_cls.items:
-                    inst_key = f"cls:{ns}:{orig_pid}:{item.item_key}"
-                    candidates.append(
-                        ExtractedOfferCandidate(
-                            raw_title=item.title,
-                            price=item.price,
-                            condition=item.condition,
-                            city=item.city,
-                            availability=item.availability,
-                            confidence=item.confidence,
-                            expires_at=default_expires,
-                            raw_snippet=item.raw_snippet,
-                            is_unit_price=bool(item.unit and item.unit != "шт"),
-                            quantity=float(item.quantity) if item.quantity else None,
-                            unit=item.unit,
-                            variant_key=inst_key,
-                            instance_id=inst_key,
-                            extra_meta={
-                                "is_classifieds": True,
-                                "is_private_seller": True,
-                                "is_bundle": item.is_bundle,
-                                "condition_confirmed": item.condition_confirmed,
-                                "warranty_note": item.warranty_note,
-                                "defect_note": item.defect_note,
-                                "needs_moderation": item.needs_moderation,
-                                "moderation_reason": item.moderation_reason,
-                                "original_post_url": parsed_cls.original_url or ch_url,
-                                "channel_post_url": ch_url,
-                                "topic": parsed_cls.topic or str(meta.get("topic") or ""),
-                                "ai_assisted": item.ai_assisted,
-                            },
-                        )
-                    )
-                return candidates
+                return cls.extract_classifieds_candidates(observation, use_ai=False)
 
         if platform == "telegram" and len(lines) >= 2:
             from domain.instagram_price_parser import InstagramPriceParser

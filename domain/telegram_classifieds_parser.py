@@ -158,33 +158,43 @@ _FOREIGN_CURRENCY_RE = re.compile(r"(?iu)(?:\$|usd|€|eur|₽|руб\.?|rub)")
 
 
 def strip_service_footer(raw_text: str, channel_handle: str = "") -> Tuple[str, str, str, str, str]:
-    """Отделяет тело объявления от служебного футера IT Барахолки.
+    """Отделяет тело объявления от служебного футера IT Барахолки (TG-32).
 
-    Возвращает ``(body_text, topic, original_url, original_namespace, original_post_id)``.
+    Ссылку оригинала (``t.me/<ns>/<id>``) извлекает СТРОГО из доверенного футера
+    (после «Перейти к сообщению:» / блока футера), никогда не подхватывая
+    произвольные цитаты и ссылки из тела объявления.
     """
     text = (raw_text or "").strip()
     if not text:
         return "", "", "", "", ""
 
+    m_footer = _FOOTER_SPLIT_RE.search(text)
+    if not m_footer:
+        return text, "", "", "", ""
+
+    body = text[:m_footer.start()].strip()
+    footer = text[m_footer.start():]
+
     topic = ""
-    m_topic = _TOPIC_RE.search(text)
+    m_topic = _TOPIC_RE.search(footer)
     if m_topic:
         topic = m_topic.group(1).strip()
 
     orig_url = ""
     orig_ns = ""
     orig_pid = ""
-    # Ищем ссылку оригинала (отличную от самого канала, например t.me/itbazarkz/265828)
-    for m in _ORIG_LINK_RE.finditer(text):
+    # Предпочитаем ссылку непосредственно после маркера «Перейти к сообщению:» в футере
+    m_goto = re.search(r"(?im)Перейти\s*к\s+сообщению\s*:?\s*(.*)$", footer, re.DOTALL)
+    link_search_zone = m_goto.group(1) if m_goto else footer
+    for m in _ORIG_LINK_RE.finditer(link_search_zone):
         ns, pid = m.group(1), m.group(2)
         if channel_handle and ns.lower() == channel_handle.lower():
             continue
         orig_ns = ns
         orig_pid = pid
         orig_url = f"https://t.me/{ns}/{pid}"
+        break
 
-    m_footer = _FOOTER_SPLIT_RE.search(text)
-    body = text[:m_footer.start()].strip() if m_footer else text
     return body, topic, orig_url, orig_ns, orig_pid
 
 
@@ -312,19 +322,24 @@ def _extract_title_and_description(body_text: str) -> Tuple[str, str, str]:
     return title, description, price_line
 
 
-def _parse_multi_item_price_line(price_line: str) -> List[Tuple[str, float]]:
-    """Разбирает строку вида ``Клавиатура 24000 тг, Мышка 8000 тг``."""
+def _parse_multi_item_price_line(price_line: str) -> List[Tuple[str, float, Optional[str]]]:
+    """Разбирает строку вида ``Клавиатура 24000 тг, Мышка 8000 тг`` с проверкой валюты и единицы (TG-32)."""
     parts = [p.strip() for p in re.split(r"[,;\n]+", price_line) if p.strip()]
     if len(parts) < 2:
         return []
-    out: List[Tuple[str, float]] = []
+    out: List[Tuple[str, float, Optional[str]]] = []
     for part in parts:
-        # Ищем: <название> <цена>
+        # Исключаем иностранную валюту без KZT (TG-32)
+        if _FOREIGN_CURRENCY_RE.search(part) and not re.search(r"(?iu)(?:₸|тг|тенге|kzt)", part):
+            return []
+        unit_m = _UNIT_RE.search(part)
+        unit = _normalize_unit(unit_m.group(1)) if unit_m else "шт"
+        part_clean = _UNIT_RE.sub("", part).strip()
         m = re.match(
             r"(?iu)^([А-Яа-яЁёA-Za-z0-9][А-Яа-яЁёA-Za-z0-9\s\-/()]{1,60}?)\s*[:\-–—]?\s*"
             r"(?:(\d{1,4}(?:[.,]\d)?)\s*[кk](?![а-яa-z0-9])|(\d{1,3}(?:[\s.,]\d{3})+|\d{4,7}))"
             r"\s*(?:₸|тг\.?|тенге|kzt)?\s*$",
-            part,
+            part_clean,
         )
         if not m:
             return []
@@ -332,37 +347,43 @@ def _parse_multi_item_price_line(price_line: str) -> List[Tuple[str, float]]:
         val = _parse_single_price_token(m.group(2) or m.group(3), is_k=bool(m.group(2)))
         if not name or val is None:
             return []
-        out.append((name, val))
+        out.append((name, val, unit))
     return out if len(out) >= 2 else []
 
 
-def _parse_body_model_prices(title: str, description: str) -> List[Tuple[str, float, Optional[int], Optional[str]]]:
-    """Разбирает явные модели с индивидуальной ценой в описании (например, Legrand 601237 / 601238)."""
+def _parse_body_model_prices(title: str, description: str) -> List[Tuple[str, str, float, Optional[int], Optional[str], str, bool]]:
+    """Разбирает явные модели с индивидуальной ценой, валютой и состоянием в описании (TG-32)."""
     pattern = re.compile(
         r"(?iu)(?:Модель|Арт(?:икул)?\.?)\s+([A-Za-z0-9][A-Za-z0-9\-/]{2,30})"
-        r"[^.\n]{0,120}?"
+        r"([^.\n]{0,120}?)"
         r"(?:(\d{1,4})\s*шт\.?[^.\n]{0,40}?)?"
         r"(?:по|—|-|:)\s*"
         r"(?:(\d{1,4}(?:[.,]\d)?)\s*[кk](?![а-яa-z0-9])|(\d{1,3}(?:[\s.,]\d{3})+|\d{4,7}))"
-        r"\s*(?:₸|тг\.?|тенге|kzt)?(?:\s*за\s*(?:1\s*)?(шт(?:уку|ук|\.)?))?"
+        r"(\s*(?:₸|тг\.?|тенге|kzt|\$|usd|€|eur|₽|руб\.?|rub)?)"
+        r"(?:\s*(?:за\s*(?:1\s*)?|/\s*)(шт(?:уку|ук|\.)?|бухт[ауы]?|комплект|упак(?:овку|\.)?))?"
     )
     matches = list(pattern.finditer(description))
     if len(matches) < 2:
         return []
-    out: List[Tuple[str, float, Optional[int], Optional[str]]] = []
+    out: List[Tuple[str, str, float, Optional[int], Optional[str], str, bool]] = []
     seen_models = set()
     for m in matches:
         model_code = m.group(1).strip()
         if model_code.lower() in seen_models:
             continue
+        cur_txt = (m.group(6) or "").strip()
+        if cur_txt and _FOREIGN_CURRENCY_RE.search(cur_txt):
+            continue
         seen_models.add(model_code.lower())
-        qty = int(m.group(2)) if m.group(2) else None
-        val = _parse_single_price_token(m.group(3) or m.group(4), is_k=bool(m.group(3)))
-        unit = _normalize_unit(m.group(5)) or "шт"
+        qty = int(m.group(3)) if m.group(3) else None
+        val = _parse_single_price_token(m.group(4) or m.group(5), is_k=bool(m.group(4)))
+        unit = _normalize_unit(m.group(7)) or "шт"
         if val is None:
             continue
+        seg = m.group(0)
+        seg_cond, seg_conf = _detect_condition(model_code, seg)
         item_title = f"{title} {model_code}".strip() if model_code.lower() not in title.lower() else title
-        out.append((item_title, val, qty, unit))
+        out.append((model_code, item_title, val, qty, unit, seg_cond, seg_conf))
     return out if len(out) >= 2 else []
 
 
@@ -415,11 +436,22 @@ class TelegramClassifiedsParser:
         title, description, price_line = _extract_title_and_description(body)
         title_preview = (title or body.splitlines()[0])[:100]
 
-        # 1. Фильтр типа сделки (TG-24)
-        head_tags = " ".join(_HASHTAG_RE.findall("\n".join(body.splitlines()[:4])))
-        if _BUY_TAG_RE.search(body[:160]) and not _SELL_TAG_RE.search(head_tags):
+        # 1. Фильтр типа сделки (TG-24, TG-32: явная проверка нормализованного набора хэштегов)
+        head_tag_set = {t.strip().lower().replace("ё", "е") for t in _HASHTAG_RE.findall("\n".join(body.splitlines()[:4]))}
+        has_buy_tag = "куплю" in head_tag_set
+        has_sell_tag = "продам" in head_tag_set
+        has_exchange_tag = "обмен" in head_tag_set
+
+        if has_buy_tag or (_BUY_TAG_RE.search(body[:160]) and not has_sell_tag):
             res.rejection = ClassifiedsRejection(
                 post_id=post_id, reason="buy_request", title_preview=title_preview, original_url=effective_url
+            )
+            return res
+
+        # TG-32: #обмен без #продам — не представлять цену обмена как продажу
+        if has_exchange_tag and not has_sell_tag:
+            res.rejection = ClassifiedsRejection(
+                post_id=post_id, reason="exchange_only", title_preview=title_preview, original_url=effective_url
             )
             return res
 
@@ -475,20 +507,25 @@ class TelegramClassifiedsParser:
             )
             return res
 
-        # 6. Разбор нескольких позиций с однозначной связью «позиция -> цена» (TG-25)
+        # 6. Разбор нескольких позиций с однозначной связью «позиция -> цена» (TG-25, TG-32)
         multi_line = _parse_multi_item_price_line(price_line)
         if multi_line:
-            for idx, (item_name, item_price) in enumerate(multi_line):
-                slug = hashlib.sha1(f"{idx}:{item_name.lower()}".encode("utf-8")).hexdigest()[:8]
+            for item_name, item_price, item_unit in multi_line:
+                # TG-32: стабильный ключ без индекса idx (перестановка строк не меняет offer.id)
+                norm_name = " ".join(item_name.lower().split())
+                slug = hashlib.sha1(norm_name.encode("utf-8")).hexdigest()[:10]
+                item_cond, item_conf = _detect_condition(item_name, "")
+                if not item_conf:
+                    item_cond, item_conf = condition, cond_confirmed
                 res.items.append(
                     ClassifiedsItem(
                         title=item_name,
                         price=item_price,
                         city=city,
-                        condition=condition,
-                        condition_confirmed=cond_confirmed,
-                        unit="шт",
-                        is_bundle=False,
+                        condition=item_cond,
+                        condition_confirmed=item_conf,
+                        unit=item_unit or "шт",
+                        is_bundle=bool(_PC_BUNDLE_RE.search(item_name)),
                         warranty_note=warranty_note,
                         defect_note=defect_note,
                         item_key=f"item_{slug}",
@@ -504,21 +541,21 @@ class TelegramClassifiedsParser:
         # Явные модели с ценами в описании (например, 265815 Legrand 601237 @ 18000, 601238 @ 28000)
         body_models = _parse_body_model_prices(title, description)
         if body_models:
-            for item_title, item_price, item_qty, item_unit in body_models:
-                slug = hashlib.sha1(item_title.lower().encode("utf-8")).hexdigest()[:8]
+            for model_code, item_title, item_price, item_qty, item_unit, seg_cond, seg_conf in body_models:
+                code_slug = re.sub(r"[^a-z0-9]+", "", model_code.lower())[:20] or hashlib.sha1(item_title.lower().encode("utf-8")).hexdigest()[:10]
                 res.items.append(
                     ClassifiedsItem(
                         title=item_title,
                         price=item_price,
                         city=city,
-                        condition=condition,
-                        condition_confirmed=cond_confirmed,
+                        condition=seg_cond if seg_conf else condition,
+                        condition_confirmed=seg_conf or cond_confirmed,
                         unit=item_unit,
                         quantity=item_qty,
                         is_bundle=False,
                         warranty_note=warranty_note,
                         defect_note=defect_note,
-                        item_key=f"model_{slug}",
+                        item_key=f"model_{code_slug}",
                         raw_snippet=f"{item_title}: {int(item_price)} ₸",
                         confidence=0.88,
                         needs_moderation=city_conflict,
@@ -617,7 +654,16 @@ class TelegramClassifiedsParser:
             return res
 
         validated: List[ClassifiedsItem] = []
-        for idx, entry in enumerate(raw_items[:6]):
+        body_tokens = {
+            t for t in re.findall(r"[a-zа-яё0-9]{2,}", safe_body.lower())
+            if t not in ("продам", "цена", "тенге", "тг", "шт", "новый", "бу", "алматы", "астана", "шымкент", "казахстан")
+        }
+        _SPEC_UNIT_NEAR_RE = re.compile(
+            r"(?iu)\b(\d+)\s*(?:гб|gb|тб|tb|мб|mb|гц|hz|вт|w|мм|mm|см|cm|час\w*|мес\w*|год\w*|лет|rpm|mah|мач|ppi|dpi|px|x\d+)\b"
+        )
+        _PRICE_CTX_RE = re.compile(r"(?iu)(?:цена|стоимост|отдам|продам|за\s+\d|тг|₸|тенге|kzt|\d+\s*[кk]\b|тыс)")
+
+        for entry in raw_items[:6]:
             if not isinstance(entry, dict):
                 continue
             item_title = sanitize_public_text(str(entry.get("title") or "").strip())
@@ -627,10 +673,34 @@ class TelegramClassifiedsParser:
                 continue
             if not item_title or not (500.0 <= item_price <= 50_000_000.0):
                 continue
-            # Строгая проверка подтверждения цены в исходном тексте объявления (TG-25)
+            # TG-29: запрет галлюцинаций модели — название должно иметь перекрытие токенов с текстом объявления
+            title_tokens = {
+                t for t in re.findall(r"[a-zа-яё0-9]{2,}", item_title.lower())
+                if t not in ("новый", "бу", "шт", "комплект", "товар")
+            }
+            if not (title_tokens & body_tokens):
+                continue
+            # TG-29: строгая проверка подтверждения цены в ценовом контексте (исключая диапазоны и числа характеристик)
             if not _price_grounded_in_text(item_price, safe_body):
                 continue
-            slug = hashlib.sha1(f"ai:{idx}:{item_title.lower()}".encode("utf-8")).hexdigest()[:8]
+            # Проверяем, что цена встречается на строке с ценовым контекстом и не является единственно числом характеристики/диапазона
+            price_int = str(int(item_price))
+            k_int = str(int(item_price // 1000)) if item_price % 1000 == 0 else ""
+            has_price_line_ctx = False
+            for ln in safe_body.splitlines():
+                if _RANGE_RE.search(ln):
+                    continue
+                if not _PRICE_CTX_RE.search(ln):
+                    continue
+                ln_no_specs = _SPEC_UNIT_NEAR_RE.sub(" ", ln)
+                if _price_grounded_in_text(item_price, ln_no_specs) or (
+                    k_int and re.search(rf"(?iu)\b{re.escape(k_int)}\s*(?:к|k|тыс\w*)\b", ln_no_specs)
+                ):
+                    has_price_line_ctx = True
+                    break
+            if not has_price_line_ctx:
+                continue
+            slug = hashlib.sha1(" ".join(item_title.lower().split()).encode("utf-8")).hexdigest()[:10]
             validated.append(
                 ClassifiedsItem(
                     title=item_title,

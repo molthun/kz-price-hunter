@@ -466,7 +466,7 @@
           }
         </style>
         <summary class="tg-summary">
-          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.9)</span></span>
+          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.10)</span></span>
           <span id="tgStatusBadge" class="tg-status-pill">Автосбор Telegram активен</span>
         </summary>
         <div class="tg-body">
@@ -479,6 +479,7 @@
                 <option value="classifieds">Барахолка</option>
               </select>
               <select id="tgSellerSelect" class="tg-select tg-select-seller"><option value="">Выберите площадку / магазин…</option></select>
+              <input id="tgSellerNameInput" class="tg-input" style="display:none; flex:1 1 180px;" type="text" placeholder="Название площадки (напр. IT Барахолка KZ)">
               <input id="tgCityInput" class="tg-input tg-input-city" type="text" value="" placeholder="Город канала">
             </div>
             <div class="tg-row">
@@ -3852,10 +3853,14 @@
   window.onTgModeChangeAdmin = function() {
     const mode = document.getElementById('tgModeSelect')?.value || 'store';
     const cityInp = document.getElementById('tgCityInput');
+    const sellerNameInp = document.getElementById('tgSellerNameInput');
     if (cityInp) {
       cityInp.disabled = (mode === 'classifieds');
       cityInp.placeholder = (mode === 'classifieds') ? 'Из объявления' : 'Город канала';
       if (mode === 'classifieds') cityInp.value = '';
+    }
+    if (sellerNameInp) {
+      sellerNameInp.style.display = (mode === 'classifieds') ? '' : 'none';
     }
   };
   window.loadTelegramSourcesAdmin = async function() {
@@ -3972,6 +3977,7 @@
     const inp = document.getElementById('tgHandleInput');
     const modeSel = document.getElementById('tgModeSelect');
     const sel = document.getElementById('tgSellerSelect');
+    const sellerNameInp = document.getElementById('tgSellerNameInput');
     const city = document.getElementById('tgCityInput');
     const out = document.getElementById('tgCheckResult');
     if (!inp || !out) return;
@@ -3984,6 +3990,7 @@
           handle: inp.value.trim(),
           source_mode: mode,
           seller_id: sel ? sel.value : '',
+          seller_name: (mode === 'classifieds' && sellerNameInp) ? sellerNameInp.value.trim() : '',
           city: (mode === 'classifieds') ? '' : (city ? city.value.trim() : ''),
           enabled: mode !== 'classifieds',
         }),

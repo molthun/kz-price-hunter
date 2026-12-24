@@ -376,5 +376,264 @@ class TestTG26AndTG27IdentityAndMedia(unittest.TestCase):
             self.assertEqual(hist_alm, 2)
 
 
+class TestTG29ToTG33CodexReviewFixes(unittest.TestCase):
+    def test_tg29_ingest_uses_ai_fallback_and_blocks_hallucinations_and_terminal_reopen(self):
+        import asyncio
+        import ai_router
+        from domain.social_pipeline import SocialOfferPipeline
+
+        conn = _make_memory_db()
+        src = _seed_itbazar(conn)
+        ambig_post = FetchedPost(
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="itbazarkzchannel",
+            post_id="50001",
+            post_url="https://t.me/itbazarkzchannel/50001",
+            original_url="https://t.me/itbazarkz/300001",
+            original_namespace="itbazarkz",
+            original_post_id="300001",
+            text="#продам, #Алматы\nКоммутатор MikroTik hEX S 512 MB\nЦена: отдам за 35 тысяч тенге\nРазмещено 2026/12/24\nПерейти к сообщению: t.me/itbazarkz/300001",
+            published_at="2026-12-24T08:00:00+00:00",
+        )
+
+        # 1. Штатный ingest вызывает AI fallback; галлюцинация модели/числа памяти (512) отсекается, валидная 35000 принимается
+        async def fake_ai_run(task, prompt, **kw):
+            return {
+                "result": {
+                    "items": [
+                        {"title": "Несуществующий MacBook Pro", "price": 35000, "unit": "шт"},
+                        {"title": "MikroTik hEX S", "price": 512, "unit": "шт"},
+                        {"title": "Коммутатор MikroTik hEX S", "price": 35000, "unit": "шт"},
+                    ]
+                },
+                "provider": "local",
+                "model": "qwen3.5:9b",
+            }
+
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[ambig_post]), \
+             patch.object(ai_router, "run", side_effect=fake_ai_run):
+            res = social_ingest.ingest_source(src, conn=conn, cache_media=False, use_ai=True)
+            self.assertEqual(res.offers, 1)
+            self.assertEqual(res.active_offers, 1)
+        row = conn.execute("SELECT price, city, url FROM offers WHERE channel_id = 'chan_itbazar_telegram'").fetchone()
+        self.assertEqual(row["price"], 35000.0)
+        self.assertEqual(row["city"], "Алматы")
+        self.assertEqual(row["url"], "https://t.me/itbazarkz/300001")
+
+        # 2. Отказ AI в штатном сборе не роняет ingest
+        ambig2 = FetchedPost(
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="itbazarkzchannel",
+            post_id="50002",
+            post_url="https://t.me/itbazarkzchannel/50002",
+            text="#продам, #Астана\nРоутер Keenetic Viva\nЦена: отдам за 22 тысячи\nРазмещено 2026/12/24\nПерейти к сообщению: t.me/itbazarkz/300002",
+            published_at="2026-12-24T08:05:00+00:00",
+        )
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[ambig2]), \
+             patch.object(ai_router, "run", side_effect=ai_router.AIUnavailable("down")):
+            res2 = social_ingest.ingest_source(src, conn=conn, cache_media=False, use_ai=True)
+            self.assertEqual(res2.status, "OK")
+            self.assertEqual(res2.offers, 0)
+            self.assertEqual(res2.rejected, 1)
+
+        # 3. Async process_observation_async НЕ переоткрывает терминально отклонённый #куплю через Vision/Instagram
+        from domain.social_content import ContentObservation
+        buy_obs = ContentObservation(
+            id="cobs_buy_test",
+            seller_id="seller_itbazar_kz",
+            channel_id="chan_itbazar_telegram",
+            post_id="50003",
+            text="#куплю, #Алматы\niPhone 16 Pro 256GB\nЦена: 450 000 тг",
+            raw_metadata={"platform": "telegram", "source_mode": "classifieds", "handle": "itbazarkzchannel"},
+        )
+        pipe = SocialOfferPipeline(conn)
+        created = asyncio.run(pipe.process_observation_async(buy_obs))
+        self.assertEqual(created, [])
+
+    def test_tg30_4mobile_media_backfill_retry_backoff_and_deleted_file_recovery(self):
+        conn = _make_memory_db()
+        SellerRepository(conn).save_or_update(Seller(id="seller_fourmobile", slug="fourmobile", name="4mobile", is_active=True))
+        ChannelRepository(conn).save_or_update(Channel(id="chan_4m_tg", seller_id="seller_fourmobile", channel_type=ChannelType.TELEGRAM, name="4mobile Telegram", external_store_id="formobilekz", base_url="https://t.me/formobilekz", is_active=True))
+        src = SocialSourceRepository(conn).add_source(platform=SocialPlatform.TELEGRAM, handle="formobilekz", seller_id="seller_fourmobile", channel_id="chan_4m_tg", city="Караганда", enabled=True)
+
+        post = FetchedPost(
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="formobilekz",
+            post_id="4285",
+            post_url="https://t.me/formobilekz/4285",
+            text="📱\niPhone 15 Pro 128Gb\n🔋\n89%\n💵\n310 000₸",
+            media_urls=["https://cdn4.telesco.pe/file/fm1.jpg", "https://cdn4.telesco.pe/file/fm2.jpg"],
+            published_at="2026-12-23T10:00:00+00:00",
+        )
+        jpg1 = _make_jpeg_bytes((15, 100, 190))
+        jpg2 = _make_jpeg_bytes((190, 100, 15))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            store = TelegramMediaStore(root_dir=tmpdir)
+            # 1. Имитация импорта в v7.0.8 (без медиа)
+            with patch.object(TelegramChannelConnector, "fetch", return_value=[post]):
+                r0 = social_ingest.ingest_source(src, conn=conn, cache_media=False)
+                self.assertEqual(r0.offers, 1)
+            before = dict(conn.execute("SELECT id, external_sku, price, observed_at, expires_at, image_url FROM offers").fetchone())
+            hist_before = conn.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0]
+            self.assertIsNone(before["image_url"])
+
+            # 2. Временный 503 на 2-м фото (частичный альбом -> backoff)
+            calls = []
+            def flaky_fetcher(u):
+                calls.append(u)
+                if u.endswith("fm2.jpg"):
+                    raise MediaError("http_503")
+                return jpg1
+
+            with patch.object(TelegramChannelConnector, "fetch", return_value=[post]):
+                r1 = social_ingest.ingest_source(src, conn=conn, media_store=store, media_fetcher=flaky_fetcher, now_iso="2026-12-24T10:00:00+00:00")
+                self.assertEqual(r1.unchanged, 1)
+                self.assertEqual(r1.media_fetched, 1)
+                self.assertEqual(r1.media_failed, 1)
+
+            # Повтор через 1 минуту -> пропуск по backoff (0 новых скачиваний)
+            calls.clear()
+            with patch.object(TelegramChannelConnector, "fetch", return_value=[post]):
+                social_ingest.ingest_source(src, conn=conn, media_store=store, media_fetcher=lambda u: calls.append(u) or jpg2, now_iso="2026-12-24T10:01:00+00:00")
+                self.assertEqual(len(calls), 0)
+
+            # Повтор через 10 минут (после backoff) -> докачка 2-го фото, без смены цены/observed_at/истории
+            media_ok = {"https://cdn4.telesco.pe/file/fm1.jpg": jpg1, "https://cdn4.telesco.pe/file/fm2.jpg": jpg2}
+            with patch.object(TelegramChannelConnector, "fetch", return_value=[post]):
+                r2 = social_ingest.ingest_source(src, conn=conn, media_store=store, media_fetcher=lambda u: media_ok[u], now_iso="2026-12-24T10:10:00+00:00")
+                self.assertEqual(r2.media_fetched, 2)
+
+            after = dict(conn.execute("SELECT id, external_sku, price, observed_at, expires_at, image_url, raw_payload_json FROM offers").fetchone())
+            hist_after = conn.execute("SELECT COUNT(*) FROM offer_price_history").fetchone()[0]
+            self.assertEqual(after["id"], before["id"])
+            self.assertEqual(after["external_sku"], before["external_sku"])
+            self.assertEqual(after["price"], before["price"])
+            self.assertEqual(after["observed_at"], before["observed_at"])
+            self.assertEqual(hist_after, hist_before)
+            self.assertEqual(len(json.loads(after["raw_payload_json"])["media"]), 2)
+
+            # Обычный повтор когда все файлы на месте -> 0 скачиваний
+            calls.clear()
+            with patch.object(TelegramChannelConnector, "fetch", return_value=[post]):
+                social_ingest.ingest_source(src, conn=conn, media_store=store, media_fetcher=lambda u: calls.append(u) or jpg1, now_iso="2026-12-24T10:20:00+00:00")
+                self.assertEqual(len(calls), 0)
+
+            # Удаление локального файла -> восстанавливается при следующем запуске
+            fname = after["image_url"].rsplit("/", 1)[-1]
+            store.resolve_local_file(fname).unlink()
+            with patch.object(TelegramChannelConnector, "fetch", return_value=[post]):
+                r3 = social_ingest.ingest_source(src, conn=conn, media_store=store, media_fetcher=lambda u: media_ok[u], now_iso="2026-12-24T10:30:00+00:00")
+                self.assertGreaterEqual(r3.media_fetched, 1)
+            self.assertIsNotNone(store.resolve_local_file(fname))
+
+    def test_tg31_and_tg32_editing_photo_removal_model_change_cancel_and_moderation(self):
+        conn = _make_memory_db()
+        src = _seed_itbazar(conn)
+        jpg1 = _make_jpeg_bytes((80, 120, 160))
+
+        # TG-32: ссылка в теле игнорируется, берётся только из футера; #обмен с числовой ценой отклоняется
+        r_link = TelegramClassifiedsParser.parse(
+            "#продам, #Алматы\nРоутер Tenda RX1 Pro (похож на t.me/otherchan/999)\nЦена: 8000 тг\nРазмещено 2026/12/24\nПерейти к сообщению: t.me/itbazarkz/265762"
+        )
+        self.assertEqual(r_link.original_url, "https://t.me/itbazarkz/265762")
+
+        r_ex = TelegramClassifiedsParser.parse("#обмен, #Алматы\nВидеокарта RTX 4060\nЦена: 100000 тг")
+        self.assertEqual(len(r_ex.items), 0)
+        self.assertEqual(r_ex.rejection.reason, "exchange_only")
+
+        # Перестановка позиций в мультистроке сохраняет те же item_key (без idx)
+        r_m1 = TelegramClassifiedsParser.parse("#продам, #Шымкент\nклавиатура, мышка\nЦена: Клавиатура 24000 тг, Мышка 8000 тг")
+        r_m2 = TelegramClassifiedsParser.parse("#продам, #Шымкент\nклавиатура, мышка\nЦена: Мышка 8000 тг, Клавиатура 24000 тг")
+        self.assertEqual({it.item_key for it in r_m1.items}, {it.item_key for it in r_m2.items})
+
+        # Конфликт города не публикуется как активное предложение
+        conflict_post = FetchedPost(
+            platform=SocialPlatform.TELEGRAM, channel_handle="itbazarkzchannel", post_id="51001",
+            post_url="https://t.me/itbazarkzchannel/51001",
+            text="#продам, #Алмата / Астана\nМонитор AOC 27\nЦена: 80000 тг",
+            published_at="2026-12-24T09:00:00+00:00",
+        )
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[conflict_post]):
+            rc = social_ingest.ingest_source(src, conn=conn, cache_media=False)
+            self.assertEqual(rc.active_offers, 0)
+
+        # TG-31: редактирование — удаление фото и гарантии, затем перевод в #куплю деактивирует оффер
+        with tempfile.TemporaryDirectory() as tmpdir:
+            store = TelegramMediaStore(root_dir=tmpdir)
+            p_v1 = FetchedPost(
+                platform=SocialPlatform.TELEGRAM, channel_handle="itbazarkzchannel", post_id="51002",
+                post_url="https://t.me/itbazarkzchannel/51002",
+                original_url="https://t.me/itbazarkz/310002", original_namespace="itbazarkz", original_post_id="310002",
+                text="#продам, #Алматы\nМонитор AOC 27\nГарантия 12 месяцев.\nЦена: 80000 тг\nРазмещено 2026/12/24\nПерейти к сообщению: t.me/itbazarkz/310002",
+                media_urls=["https://cdn4.telesco.pe/file/aoc.jpg"],
+                published_at="2026-12-24T09:10:00+00:00",
+            )
+            with patch.object(TelegramChannelConnector, "fetch", return_value=[p_v1]):
+                social_ingest.ingest_source(src, conn=conn, media_store=store, media_fetcher=lambda u: jpg1)
+            row1 = conn.execute("SELECT id, image_url, warranty, is_active FROM offers WHERE url = 'https://t.me/itbazarkz/310002'").fetchone()
+            self.assertIsNotNone(row1["image_url"])
+            self.assertIsNotNone(row1["warranty"])
+
+            # Автор удалил фото и гарантию в том же объявлении
+            p_v2 = FetchedPost(
+                platform=SocialPlatform.TELEGRAM, channel_handle="itbazarkzchannel", post_id="51002",
+                post_url="https://t.me/itbazarkzchannel/51002",
+                original_url="https://t.me/itbazarkz/310002", original_namespace="itbazarkz", original_post_id="310002",
+                text="#продам, #Алматы\nМонитор AOC 27\nЦена: 75000 тг\nРазмещено 2026/12/24\nПерейти к сообщению: t.me/itbazarkz/310002",
+                media_urls=[],
+                published_at="2026-12-24T09:10:00+00:00",
+            )
+            with patch.object(TelegramChannelConnector, "fetch", return_value=[p_v2]):
+                social_ingest.ingest_source(src, conn=conn, media_store=store, media_fetcher=lambda u: jpg1)
+            row2 = conn.execute("SELECT id, image_url, warranty, price, is_active FROM offers WHERE id = ?", (row1["id"],)).fetchone()
+            self.assertIsNone(row2["image_url"])
+            self.assertIsNone(row2["warranty"])
+            self.assertEqual(row2["price"], 75000.0)
+
+            # Автор отредактировал пост в #куплю -> оффер деактивирован, история сохранена
+            p_v3 = FetchedPost(
+                platform=SocialPlatform.TELEGRAM, channel_handle="itbazarkzchannel", post_id="51002",
+                post_url="https://t.me/itbazarkzchannel/51002",
+                original_url="https://t.me/itbazarkz/310002", original_namespace="itbazarkz", original_post_id="310002",
+                text="#куплю, #Алматы\nМонитор AOC 27\nЦена: до 70000 тг\nРазмещено 2026/12/24\nПерейти к сообщению: t.me/itbazarkz/310002",
+                media_urls=[],
+                published_at="2026-12-24T09:10:00+00:00",
+            )
+            with patch.object(TelegramChannelConnector, "fetch", return_value=[p_v3]):
+                social_ingest.ingest_source(src, conn=conn, media_store=store)
+            row3 = conn.execute("SELECT is_active, availability FROM offers WHERE id = ?", (row1["id"],)).fetchone()
+            self.assertEqual(row3["is_active"], 0)
+            self.assertEqual(row3["availability"], Availability.OUT_OF_STOCK)
+            hist_cnt = conn.execute("SELECT COUNT(*) FROM offer_price_history WHERE offer_id = ?", (row1["id"],)).fetchone()[0]
+            self.assertEqual(hist_cnt, 2)
+
+    def test_tg33_private_new_excluded_from_store_best_new_price(self):
+        conn = _make_memory_db()
+        src = _seed_itbazar(conn)
+        SellerRepository(conn).save_or_update(Seller(id="seller_store", slug="store", name="Store KZ", is_active=True))
+        ChannelRepository(conn).save_or_update(Channel(id="chan_store_web", seller_id="seller_store", channel_type=ChannelType.WEBSITE, name="Store KZ", is_active=True))
+
+        p_priv = FetchedPost(
+            platform=SocialPlatform.TELEGRAM, channel_handle="itbazarkzchannel", post_id="52001",
+            post_url="https://t.me/itbazarkzchannel/52001",
+            original_url="https://t.me/itbazarkz/320001", original_namespace="itbazarkz", original_post_id="320001",
+            text="#продам, #Алматы\nпланшет Lenovo Idea Tab TB336FU\nАбсолютно новый, в заводской упаковке.\nЦена:80.000 тг.\nРазмещено 2026/12/24\nПерейти к сообщению: t.me/itbazarkz/320001",
+            published_at="2026-12-24T09:00:00+00:00",
+        )
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[p_priv]):
+            social_ingest.ingest_source(src, conn=conn, cache_media=False)
+        prod_id = conn.execute("SELECT product_id FROM offers WHERE url = 'https://t.me/itbazarkz/320001'").fetchone()[0]
+        now_iso = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO offers (id, product_id, seller_id, channel_id, external_sku, url, price, currency, city, condition, availability, is_active, observed_at, created_at, updated_at) VALUES ('off_store_new', ?, 'seller_store', 'chan_store_web', 'SKU-1', 'https://store.kz/p/1', 120000, 'KZT', 'Алматы', 'NEW', 'in_stock', 1, ?, ?, ?)",
+            (prod_id, now_iso, now_iso, now_iso),
+        )
+        conn.commit()
+        data = SearchCore(SearchRepository(conn)).get_canonical_product(prod_id)
+        # Магазинный минимум NEW = 120 000 ₸, частное объявление 80 000 ₸ не подменяет best_new_price
+        self.assertEqual(data["best_new_price"], 120000.0)
+
+
 if __name__ == "__main__":
     unittest.main()

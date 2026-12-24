@@ -94,6 +94,145 @@ def _ingest_error_text(exc: BaseException) -> str:
     return f"ERROR: {type(exc).__name__}"
 
 
+def _backfill_missing_offer_media(
+    conn: Any,
+    observation: Any,
+    media_store: Any,
+    media_report: MediaReport,
+    media_fetcher: Optional[Any] = None,
+    now_iso: Optional[str] = None,
+) -> int:
+    """TG-30: идемпотентная медиа-догрузка для уже импортированных постов (4mobile из v7.0.8,
+    временные 503/timeout, частичные альбомы, удалённые локальные файлы).
+
+    НЕ меняет price, old_price, observed_at, expires_at, offer.id, external_sku и историю цен!
+    При полном наличии всех локальных файлов выполняет 0 скачиваний.
+    """
+    import json as _json
+    from datetime import datetime, timedelta, timezone
+    from domain.models import utc_now_iso
+    from domain.social_media import MAX_IMAGES_PER_OFFER
+
+    urls = list(getattr(observation, "media_urls", None) or [])[:MAX_IMAGES_PER_OFFER]
+    if not urls or media_store is None:
+        return 0
+    channel_id = str(getattr(observation, "channel_id", "") or "")
+    post_id = str(getattr(observation, "post_id", "") or "")
+    if not channel_id or not post_id:
+        return 0
+
+    meta = getattr(observation, "raw_metadata", None) or {}
+    orig_ns = str(meta.get("original_namespace") or meta.get("handle") or "").strip().lower()
+    orig_pid = str(meta.get("original_post_id") or "").strip()
+    inst_post = f"post:{post_id}"
+    cls_prefix = f"cls:{orig_ns}:{orig_pid}:%" if (orig_ns and orig_pid) else ""
+
+    if cls_prefix:
+        rows = conn.execute(
+            """
+            SELECT id, image_url, raw_payload_json FROM offers
+            WHERE channel_id = ? AND is_active = 1
+              AND (
+                COALESCE(json_extract(raw_payload_json, '$.source_post_id'), '') = ?
+                OR COALESCE(json_extract(raw_payload_json, '$.variant.instance_id'), '') = ?
+                OR LOWER(COALESCE(json_extract(raw_payload_json, '$.variant_key'), '')) LIKE ?
+              )
+            """,
+            (channel_id, post_id, inst_post, cls_prefix),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT id, image_url, raw_payload_json FROM offers
+            WHERE channel_id = ? AND is_active = 1
+              AND (
+                COALESCE(json_extract(raw_payload_json, '$.source_post_id'), '') = ?
+                OR COALESCE(json_extract(raw_payload_json, '$.variant.instance_id'), '') = ?
+              )
+            """,
+            (channel_id, post_id, inst_post),
+        ).fetchall()
+
+    # Только одиночный экземпляр (многострочные сводки не получают общую картинку)
+    if len(rows) != 1:
+        return 0
+
+    row = rows[0]
+    oid = row[0]
+    raw_pl = row[2]
+    try:
+        payload = _json.loads(raw_pl) if isinstance(raw_pl, str) and raw_pl.strip() else {}
+        if not isinstance(payload, dict):
+            payload = {}
+    except Exception:
+        payload = {}
+
+    now_dt = datetime.fromisoformat(now_iso.replace("Z", "+00:00")) if now_iso else datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+
+    # Проверяем существующие валидные локальные файлы на диске
+    existing_media = payload.get("media") if isinstance(payload.get("media"), list) else []
+    valid_existing = []
+    for m in existing_media:
+        if not isinstance(m, dict) or not m.get("url"):
+            continue
+        fname = str(m["url"]).rsplit("/", 1)[-1]
+        if media_store.resolve_local_file(fname) is not None:
+            valid_existing.append(m)
+
+    if len(valid_existing) >= len(urls):
+        return 0  # Все фото уже на диске -> 0 скачиваний
+
+    # Проверяем backoff перед повторной попыткой
+    next_retry_str = str(payload.get("media_next_retry_at") or "").strip()
+    if next_retry_str:
+        try:
+            retry_dt = datetime.fromisoformat(next_retry_str.replace("Z", "+00:00"))
+            if retry_dt.tzinfo is None:
+                retry_dt = retry_dt.replace(tzinfo=timezone.utc)
+            if now_dt < retry_dt:
+                return 0
+        except ValueError:
+            pass
+
+    before_failed = media_report.fetch_failed
+    cached = media_store.cache_urls_sync(urls, media_report=media_report, fetcher=media_fetcher)
+    merged: List[Dict[str, str]] = []
+    seen_h = set()
+    for item in [*valid_existing, *cached]:
+        h = item.get("hash") or item.get("url")
+        if h and h not in seen_h:
+            seen_h.add(h)
+            merged.append(item)
+
+    if len(merged) >= len(urls):
+        payload.pop("media_retry_count", None)
+        payload.pop("media_next_retry_at", None)
+    elif media_report.fetch_failed > before_failed:
+        retries = int(payload.get("media_retry_count") or 0) + 1
+        backoff_min = min(5 * (2 ** (retries - 1)), 240)
+        payload["media_retry_count"] = retries
+        payload["media_next_retry_at"] = (now_dt + timedelta(minutes=backoff_min)).isoformat()
+
+    if merged:
+        payload["media"] = merged
+        new_img = str(merged[0].get("url") or "") or None
+        conn.execute(
+            "UPDATE offers SET image_url = ?, raw_payload_json = ? WHERE id = ?",
+            (new_img, _json.dumps(payload, ensure_ascii=False), oid),
+        )
+        conn.commit()
+        return len(cached)
+    elif media_report.fetch_failed > before_failed:
+        conn.execute(
+            "UPDATE offers SET raw_payload_json = ? WHERE id = ?",
+            (_json.dumps(payload, ensure_ascii=False), oid),
+        )
+        conn.commit()
+    return 0
+
+
 def ingest_source(source: SocialSource,
                   connector: Optional[Any] = None,
                   conn: Optional[Any] = None,
@@ -101,7 +240,9 @@ def ingest_source(source: SocialSource,
                   *,
                   cache_media: bool = True,
                   media_store: Optional[Any] = None,
-                  media_fetcher: Optional[Any] = None) -> IngestResult:
+                  media_fetcher: Optional[Any] = None,
+                  use_ai: bool = True,
+                  ai_config: Optional[Dict[str, Any]] = None) -> IngestResult:
     """Один проход по источнику. Не бросает исключений коннектора — только фиксирует статус.
 
     События прохода несут source_id и seller_id источника (S2-E24, V07)."""
@@ -114,6 +255,10 @@ def ingest_source(source: SocialSource,
             extra["media_store"] = media_store
         if media_fetcher is not None:
             extra["media_fetcher"] = media_fetcher
+        if not use_ai:
+            extra["use_ai"] = False
+        if ai_config is not None:
+            extra["ai_config"] = ai_config
         return _ingest_source(
             source,
             connector=connector,
@@ -130,7 +275,9 @@ def _ingest_source(source: SocialSource,
                    *,
                    cache_media: bool = True,
                    media_store: Optional[Any] = None,
-                   media_fetcher: Optional[Any] = None) -> IngestResult:
+                   media_fetcher: Optional[Any] = None,
+                   use_ai: bool = True,
+                   ai_config: Optional[Dict[str, Any]] = None) -> IngestResult:
     result = IngestResult(
         source_id=source.id, platform=source.platform, handle=source.handle,
         status=IngestStatus.ERROR)
@@ -187,10 +334,24 @@ def _ingest_source(source: SocialSource,
             if existing is not None and new_hash:
                 prev_hash = str((existing.raw_metadata or {}).get("content_hash") or "").strip()
                 if prev_hash and prev_hash == new_hash:
+                    # TG-30: даже при неизменённом тексте/хеше выполняем идемпотентную догрузку
+                    # отсутствующих/неполных фото (миграция 4mobile из v7.0.8, retry после 503/timeout).
+                    if cache_media and active_media_store is not None and source.platform == "telegram" and observation.media_urls:
+                        _backfill_missing_offer_media(
+                            conn, observation, active_media_store, media_report,
+                            media_fetcher=media_fetcher, now_iso=now_iso,
+                        )
                     unchanged_count += 1
                     continue
                 updated_count += 1
-            candidates = observations_repo.extract_candidates(observation)
+            # TG-29: штатный сбор в режиме classifieds использует единую ветку с ИИ-фолбэком
+            if source.platform == "telegram" and str(getattr(source, "source_mode", "store") or "store").lower() == "classifieds":
+                from domain.social_content import SocialContentExtractor
+                candidates = SocialContentExtractor.extract_classifieds_candidates(
+                    observation, use_ai=use_ai, config=ai_config
+                )
+            else:
+                candidates = observations_repo.extract_candidates(observation)
             # TG-24: учёт отклонённых постов барахолки
             rej = (observation.raw_metadata or {}).get("classifieds_rejection")
             if isinstance(rej, dict) and rej.get("reason"):
@@ -205,15 +366,18 @@ def _ingest_source(source: SocialSource,
                 and observation.media_urls
                 and len(candidates) == 1
             ):
+                before_f = media_report.fetch_failed
                 cached_media = active_media_store.cache_urls_sync(
                     observation.media_urls,
                     media_report=media_report,
                     fetcher=media_fetcher,
                 )
+                obs_meta = dict(observation.raw_metadata or {})
                 if cached_media:
-                    obs_meta = dict(observation.raw_metadata or {})
                     obs_meta["cached_media"] = cached_media
-                    observation.raw_metadata = obs_meta
+                if media_report.fetch_failed > before_f:
+                    obs_meta["media_fetch_failed"] = True
+                observation.raw_metadata = obs_meta
             observations_repo.save_observation(observation)
             candidate_count += len(candidates)
             created_offers = pipeline.process_candidates(observation, candidates)

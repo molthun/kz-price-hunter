@@ -65,3 +65,10 @@
 - **Парсер барахолки (`domain/telegram_classifieds_parser.py`):** фильтр `#куплю` / услуг / подписок / рассрочек / договорных цен; город строго из тега объявления (справочник `KZ_CITIES_MAP`, `#Казахстан` не локальный); состояние только по подтверждению; изоляция комплектов ПК (`bundle:`); фолбэк на `ai_router.run("social_price_parse", ...)` (`qwen3.5:9b`) с `untrusted_block` и `_price_grounded_in_text`.
 - **Универсальные фото (`domain/social_media.py`, `web/server.py`):** `TelegramMediaStore` (allowlist `.telesco.pe` / `.cdn-telegram.org`, `PublicOnlyResolver`, PIL JPEG + thumb `480px`, SHA-256 дедуп, бюджет `TELEGRAM_MEDIA_MAX_MB`, выдача `/api/media/telegram/{filename}`, `cleanup_orphans()`). При резервном копировании/откате включать каталог `$DATA_DIR/media/telegram`.
 - **Тесты:** `tests/sellers/test_telegram_itbazar_media.py`, регрессии `tests/sellers/test_telegram_sources.py` (`4mobile` + `TG-21`).
+
+## TG-29–TG-33 (v7.0.10): Исправления по аудиту Codex
+
+- **TG-29:** единая ветка `extract_classifieds_candidates[_async]` в sync/async сборе и `preview`, строгая проверка evidence в `parse_with_ai_fallback`, защита от повторного открытия терминальных отклонений через Vision/Instagram.
+- **TG-30:** `_backfill_missing_offer_media()` в `social_ingest.py` для идемпотентной догрузки фото существующих `4mobile` и retry с экспоненциальным backoff без изменения цены/TTL/истории.
+- **TG-31 / TG-32:** явная очистка удалённых фото/гарантии, перепривязка модели с историей, деактивация отменённых/удалённых позиций, доверенный парсинг футера, стабильные ключи без индекса, отклонение `#обмен` с числовой ценой, модерация конфликта города.
+- **TG-33:** исключение private `NEW` из магазинного `best_new_price`, идемпотентное создание площадки барахолки в `/admin`, блокировка `fcntl.flock` в `TelegramMediaStore` + регламент уборки `scripts/cleanup_telegram_media.py --dry-run/--apply` и `POST /api/v2/admin/telegram/media/cleanup`.
