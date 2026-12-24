@@ -1147,7 +1147,15 @@ class SearchCore:
                 availability=avail,
                 city=od.get("city", "Казахстан"),
                 url=od["url"],
-                image_url=upgrade_image_url(od.get("image_url") or product.image_url),
+                # TG-21: индивидуальный экземпляр Б/У / уценки никогда не подставляет чужое фото из канонической карточки
+                image_url=(
+                    upgrade_image_url(
+                        od.get("image_url")
+                        if cond in (Condition.USED, Condition.OPEN_BOX)
+                        else (od.get("image_url") or product.image_url)
+                    )
+                    or None
+                ),
                 observed_at=obs_at,
                 freshness=fresh_status,
                 is_purchasable=is_purch,

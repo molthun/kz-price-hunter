@@ -14063,10 +14063,13 @@
         }
       }
       // Если открыто конкретное предложение (особенно уценка / Б/У) — показываем ТОЛЬКО его собственные фото,
-      // никогда не подмешивая стоковые фото других продавцов из склейки.
+      // никогда не подмешивая стоковые фото других продавцов из склейки (TG-21).
+      const catalogOfferImages = (data.offers || [])
+        .filter(o => !['USED', 'OPEN_BOX'].includes(String(o.condition || '').toUpperCase()))
+        .map(o => o.image_url);
       const initialImages = selected
         ? [selected.image_url].filter(Boolean)
-        : [prod.image_url, ...(data.offers || []).map(o => o.image_url)].filter(Boolean);
+        : [prod.image_url, ...catalogOfferImages].filter(Boolean);
       renderSourceGallery(initialImages);
 
       // Best price
@@ -14223,6 +14226,9 @@
       const url=productPhotoUrls[productPhotoIndex],dialog=document.getElementById('productPhotoDialog');
       const imgBox=document.querySelector('.detail-img-box');
       const mainImg=document.getElementById('detailMainImg');
+      const statusEl=document.getElementById('detailPhotoStatus');
+      const selOff=detailProductData?.selected_offer;
+      const isUsedUnit=Boolean(selOff && ['USED','OPEN_BOX'].includes(String(selOff.condition||'').toUpperCase()));
       if(imgBox){
         imgBox.classList.toggle('is-empty', !url);
         let hint=imgBox.querySelector('.detail-no-photo-hint');
@@ -14231,9 +14237,11 @@
           if(!hint){
             hint=document.createElement('span');
             hint.className='detail-no-photo-hint';
-            hint.textContent='📷 Фото доступно на странице продавца';
             imgBox.appendChild(hint);
           }
+          hint.textContent=isUsedUnit
+            ? '📷 Фото этого экземпляра отсутствует — уточните у продавца'
+            : '📷 Фото доступно на странице продавца';
         } else {
           if(mainImg) mainImg.hidden=false;
           if(hint) hint.remove();
@@ -14242,7 +14250,15 @@
       if(mainImg) mainImg.src=url||getSvgPlaceholder();
       document.getElementById('detailPhotoOpen').disabled=!url;
       ['detailPhotoPrev','detailPhotoNext','productPhotoPrev','productPhotoNext'].forEach(id=>document.getElementById(id).hidden=productPhotoUrls.length<2);
-      document.getElementById('detailPhotoStatus').textContent=url?(productPhotoIndex+1)+' / '+productPhotoUrls.length+' фото'+(productPhotoUrls.length===1?' · У источника пока одно фото':''):'Фото пока не получены';
+      if(statusEl){
+        if(url){
+          statusEl.hidden=false;
+          statusEl.textContent=(productPhotoIndex+1)+' / '+productPhotoUrls.length+' фото'+(productPhotoUrls.length===1?' · У источника пока одно фото':'');
+        } else {
+          statusEl.textContent='';
+          statusEl.hidden=true;
+        }
+      }
       for(const id of ['detailPhotoThumbs','productPhotoThumbs']){
         const box=document.getElementById(id);[...box.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===productPhotoIndex)));
         const active=box.children[productPhotoIndex];if(active)box.scrollTo({left:Math.max(0,active.offsetLeft-box.offsetLeft-box.clientWidth/2+active.clientWidth/2),behavior:'smooth'});
@@ -14392,12 +14408,15 @@
     function renderSourceEvidence(evidence){
         renderSourceFacts(evidence.facts||[]);
         const selOff = detailProductData?.selected_offer;
+        const catalogEvImages = (detailProductData?.offers || [])
+          .filter(o => !['USED', 'OPEN_BOX'].includes(String(o.condition || '').toUpperCase()))
+          .map(o => o.image_url);
         const candidateImages = selOff
           ? [...(evidence.images || []), selOff.image_url].filter(Boolean)
           : [
               ...(evidence.images || []),
               detailProductData?.product?.image_url,
-              ...(detailProductData?.offers || []).map(o => o.image_url)
+              ...catalogEvImages
             ].filter(Boolean);
         renderSourceGallery(candidateImages);
         renderDetailDescription(evidence.description||evidence.summary||'Описание пока не получено от магазина. Уточните сведения на странице источника.');
@@ -14515,9 +14534,12 @@
         if(data.source_evidence) {
           renderSourceEvidence(data.source_evidence);
         } else {
+          const catalogFbImages = (offers || [])
+            .filter(o => !['USED', 'OPEN_BOX'].includes(String(o.condition || '').toUpperCase()))
+            .map(o => o.image_url);
           const fallbackImages = data.selected_offer
             ? [data.selected_offer.image_url].filter(Boolean)
-            : [prod.image_url, ...(offers || []).map(o => o.image_url)].filter(Boolean);
+            : [prod.image_url, ...catalogFbImages].filter(Boolean);
           renderSourceGallery(fallbackImages);
         }
       }

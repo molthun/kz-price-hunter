@@ -1059,6 +1059,146 @@ class TestTelegramV701AcceptanceFixes(unittest.TestCase):
             self.assertEqual(items[0].title, "iPhone 15 Pro 128GB")
             self.assertNotIn("💵", items[0].title)
 
+    def test_tg21_used_instance_isolation_telegram_olx_telegram(self):
+        """TG-21: Telegram → импорт OLX той же модели → повторный сбор Telegram; данные экземпляров независимы."""
+        from domain.adapter import prepare_legacy_offer_v2, write_legacy_offers_v2
+        from domain.search_core import SearchCore
+        from domain.seller_showcase import group_seller_offers_by_product
+        from repositories.search_repo import SearchRepository
+        import offer_details
+
+        conn = _make_memory_db()
+        src = _seed_fourmobile(conn)
+        now_iso = datetime.now(timezone.utc).isoformat()
+
+        # 1. Первичный сбор Telegram (пост 4145: 4mobile, Караганда, 94%, 195 000 ₸, без фото)
+        tg_post = FetchedPost(
+            platform=SocialPlatform.TELEGRAM,
+            channel_handle="formobilekz",
+            post_id="4145",
+            post_url="https://t.me/formobilekz/4145",
+            text="📱\niPhone 16E 128Gb белый\n🔋\n94%\nСостояние 10/10\n💵\n195 000₸",
+            published_at="2026-12-23T06:55:19+00:00",
+        )
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[tg_post]):
+            res1 = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(res1.active_offers, 1)
+
+        tg_row_before = conn.execute(
+            "SELECT id, product_id, external_sku, price, city, image_url, raw_payload_json FROM offers WHERE url = 'https://t.me/formobilekz/4145'"
+        ).fetchone()
+        self.assertIsNotNone(tg_row_before)
+        tg_offer_id = tg_row_before["id"]
+        tg_sku = tg_row_before["external_sku"]
+        prod_id = tg_row_before["product_id"]
+
+        # 2. Импорт OLX объявления той же модели с чужим заголовком (92%, Алматы) и фото olxcdn.com
+        olx_item = prepare_legacy_offer_v2(
+            {
+                "id": "olx_404361556@almaty",
+                "shop": "OLX.kz",
+                "title": "Apple EAC iPhone 16e 128 гб 92% Айфон 16Е 128 GB 92% Iphone 16e Алматы",
+                "category": "Смартфоны",
+                "url": "https://www.olx.kz/d/obyavlenie/apple-eac-iphone-16e-128-gb-92-almaty-IDrmEUA.html",
+                "image_url": "https://frankfurt.apollo.olxcdn.com:443/v1/files/05f45r0oa8a52-KZ/image;s=600x450",
+                "price": 170000.0,
+                "condition": "USED",
+                "city": "Алматы",
+            },
+        )
+        self.assertEqual(olx_item["product_id"], prod_id)
+        write_legacy_offers_v2(conn, [olx_item], now_iso)
+        conn.commit()
+
+        # Каноническая карточка не загрязнена заголовком и фото OLX
+        cp = conn.execute(
+            "SELECT title, image_url, title_offer_id FROM canonical_products WHERE id = ?",
+            (prod_id,),
+        ).fetchone()
+        self.assertNotIn("92%", cp["title"])
+        self.assertNotIn("Алматы", cp["title"])
+        self.assertNotIn("olxcdn.com", (cp["image_url"] or "").lower())
+        self.assertFalse((cp["title_offer_id"] or "").startswith("off_olx_"))
+
+        # При этом сам OLX-оффер сохранил своё фото и цену
+        olx_off = conn.execute(
+            "SELECT id, price, city, image_url FROM offers WHERE id = 'off_olx_404361556@almaty'"
+        ).fetchone()
+        self.assertIsNotNone(olx_off)
+        self.assertIn("olxcdn.com", olx_off["image_url"])
+        self.assertEqual(olx_off["city"], "Алматы")
+
+        # 3. Добавим розничный NEW оффер с чистым каталожным фото — он может задать фото канонической карточке,
+        # но Б/У Telegram-оффер всё равно НЕ должен подставлять чужое фото!
+        retail_item = prepare_legacy_offer_v2(
+            {
+                "id": "forte_16e_white@astana",
+                "shop": "ForteMarket",
+                "title": "Смартфон Apple iPhone 16e 128GB White",
+                "category": "Смартфоны",
+                "url": "https://market.forte.kz/items/iphone-16e-128gb-white",
+                "image_url": "https://object.pscloud.io/darbiz/catalogs/153/clean-16e.webp",
+                "price": 398000.0,
+                "condition": "NEW",
+                "city": "Астана",
+            },
+        )
+        write_legacy_offers_v2(conn, [retail_item], now_iso)
+        conn.commit()
+
+        # 4. Повторный сбор Telegram
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[tg_post]):
+            res2 = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(res2.active_offers, 1)
+
+        tg_row_after = conn.execute(
+            "SELECT id, product_id, external_sku, price, city, image_url, raw_payload_json FROM offers WHERE url = 'https://t.me/formobilekz/4145'"
+        ).fetchone()
+        self.assertEqual(tg_row_after["id"], tg_offer_id)
+        self.assertEqual(tg_row_after["external_sku"], tg_sku)
+        self.assertEqual(tg_row_after["price"], 195000.0)
+        self.assertEqual(tg_row_after["city"], "Караганда")
+        self.assertIsNone(tg_row_after["image_url"])
+
+        # 5. Проверяем слои чтения: SearchCore, offer_details, seller_showcase
+        prod_data = SearchCore(SearchRepository(conn)).get_canonical_product(prod_id)
+        offers_by_id = {o["id"]: o for o in prod_data["offers"]}
+        self.assertIsNone(offers_by_id[tg_offer_id]["image_url"])
+        self.assertIn("olxcdn.com", offers_by_id["off_olx_404361556@almaty"]["image_url"])
+        self.assertIn("pscloud.io", offers_by_id["off_forte_16e_white@astana"]["image_url"])
+
+        ctx = offer_details.context(conn, tg_offer_id)
+        self.assertIsNotNone(ctx)
+        self.assertNotIn("92%", ctx["product"]["title"])
+        self.assertNotIn("Алматы", ctx["product"]["title"])
+        self.assertEqual(ctx["product"]["image_url"], "")
+        self.assertIsNone(ctx["selected_offer"]["image_url"])
+        self.assertEqual(ctx["product"]["attributes"].get("АКБ"), "94%")
+
+        grouped = group_seller_offers_by_product(
+            [
+                {
+                    "id": tg_offer_id,
+                    "product_id": prod_id,
+                    "product_title": "Apple iPhone 16e 128GB",
+                    "product_image_url": "https://object.pscloud.io/darbiz/catalogs/153/clean-16e.webp",
+                    "image_url": None,
+                    "channel_id": "chan_fourmobile_telegram_formobilekz",
+                    "channel_name": "4mobile (telegram)",
+                    "channel_type": "telegram",
+                    "price": 195000.0,
+                    "condition": "USED",
+                    "availability": "in_stock",
+                    "city": "Караганда",
+                    "url": "https://t.me/formobilekz/4145",
+                    "observed_at": now_iso,
+                    "is_active": 1,
+                }
+            ]
+        )
+        self.assertEqual(len(grouped), 1)
+        self.assertIsNone(grouped[0]["image_url"])
+
 
 if __name__ == "__main__":
     unittest.main()

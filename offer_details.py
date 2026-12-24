@@ -35,7 +35,24 @@ def context(conn,ident):
     if not data:return None
     offer=next((o for o in data['offers'] if o['id']==ident),None)
     if not offer:return None
-    product=dict(data['product']);product.update(title=source['source_title'],image_url=source['image_url'] or '',description='',attributes={})
+    offer=dict(offer)
+    # TG-21: индивидуальный экземпляр Б/У / уценки никогда не подставляет чужое фото из канонической карточки
+    if str(offer.get('condition') or '').upper() in ('USED','OPEN_BOX'):
+        offer['image_url']=source['image_url'] or None
+    offer_attrs={}
+    raw_json=source.get('raw_payload_json')
+    if raw_json:
+        try:
+            payload=json.loads(raw_json) if isinstance(raw_json,str) else (raw_json if isinstance(raw_json,dict) else {})
+            variant=payload.get('variant') if isinstance(payload,dict) else None
+            if isinstance(variant,dict):
+                if variant.get('battery_pct'):offer_attrs['АКБ']=str(variant['battery_pct'])
+                if variant.get('color'):offer_attrs['Цвет']=str(variant['color'])
+                if variant.get('storage'):offer_attrs['Встроенная память']=str(variant['storage'])
+                if variant.get('sim'):offer_attrs['SIM-карта']=str(variant['sim'])
+        except Exception:
+            pass
+    product=dict(data['product']);product.update(title=source['source_title'],image_url=source['image_url'] or '',description='',attributes=offer_attrs)
     data.update(product=product,offers=[offer],selected_offer=offer,options=[],sellers_count=1,offers_count=1,
                 source_signature=signature(source),min_price=offer['price'] if offer['is_purchasable'] else None,
                 max_price=offer['price'] if offer['is_purchasable'] else None,

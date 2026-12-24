@@ -41,7 +41,10 @@ def group_seller_offers_by_product(offers_with_details: List[Dict[str, Any]], no
         )
         category = row.get("product_category") or row.get("category") or "general"
         brand = row.get("product_brand") or row.get("brand")
-        image_url = row.get("product_image_url") or row.get("image_url")
+        row_cond = (row.get("condition") or "NEW").upper()
+        is_individual_unit = row_cond in ("USED", "OPEN_BOX")
+        # TG-21: для Б/У и уценки показываем только собственное фото экземпляра, не чужое фото канонической карточки
+        image_url = (row.get("image_url") or None) if is_individual_unit else (row.get("image_url") or row.get("product_image_url"))
 
         # Group key: product_id if present, otherwise normalized title
         group_key = pid if pid else title.strip().lower()
@@ -64,6 +67,8 @@ def group_seller_offers_by_product(offers_with_details: List[Dict[str, Any]], no
             }
 
         grp = groups[group_key]
+        if not grp["image_url"] and not is_individual_unit and image_url:
+            grp["image_url"] = image_url
         price = float(row.get("price") or 0.0)
         old_price = float(row.get("old_price")) if row.get("old_price") is not None else None
         condition = (row.get("condition") or "NEW").upper()

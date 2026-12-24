@@ -51,3 +51,10 @@
 - `POST /api/v2/admin/telegram/sources/{id}/city` — изменение города привязки;
 - `POST /api/v2/admin/telegram/sources/{id}/fetch` — ручной запуск сбора;
 - `POST /api/v2/admin/telegram/preview` (алиас `/api/v2/admin/price-preview`) — предпросмотр разбора текста или свежего поста с канала с опциональным ИИ.
+
+## TG-21 (v7.0.8): Изоляция данных отдельных экземпляров Б/У
+
+- `domain/adapter.py`: индивидуальные Б/У и частные объявления (`USED`, `OPEN_BOX`, `classifieds`, `seller_olx`) не перезаписывают `canonical_products.title`, `title_offer_id`, `category` и `image_url`, сохраняя своё фото строго в `offers.image_url`.
+- `domain/search_core.py`, `offer_details.py`, `domain/seller_showcase.py`: Б/У и уценённые предложения никогда не наследуют `canonical_products.image_url`; `/offer/<id>` отображает собственные характеристики экземпляра (АКБ, цвет, память) из `raw_payload_json`.
+- `web/templates/search_first.html`: скрытие `#detailPhotoStatus` при отсутствии фото устраняет дубль сообщений на мобильном экране; каноническая галерея не подмешивает фото `USED`/`OPEN_BOX` офферов.
+- Регрессия: `test_tg21_used_instance_isolation_telegram_olx_telegram` в `tests/sellers/test_telegram_sources.py`.

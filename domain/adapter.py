@@ -319,6 +319,58 @@ def canonical_product_id(canonical_key: str) -> str:
     return f"prod_{hashlib.sha256(canonical_key.encode('utf-8')).hexdigest()[:16]}"
 
 
+def _is_individual_used_item(
+    condition: str,
+    channel_type: Optional[str],
+    seller_id: Optional[str],
+    image_url: Optional[str],
+) -> bool:
+    """TG-21: индивидуальный экземпляр Б/У или частное объявление (OLX/classifieds)."""
+    cond_u = str(condition or "").strip().upper()
+    if cond_u in (Condition.USED, Condition.OPEN_BOX):
+        return True
+    if str(channel_type or "").strip().lower() == "classifieds":
+        return True
+    if str(seller_id or "").strip().lower() == "seller_olx":
+        return True
+    if "olxcdn.com" in str(image_url or "").lower():
+        return True
+    return False
+
+
+_USED_AD_NOISE_RE = re.compile(
+    r"(?iu)(?:\b(?:продам|срочно|торг|обмен|идеал\w*|отличн\w*|хорош\w*|состояни[ея]|акб|батаре[яи]|"
+    r"алматы|астана|караганда|шымкент|актобе|павлодар|усть-каменогорск|семей|костанай|атырау|актау|тараз|"
+    r"б/у|бу|eac|рст|оригинал)\b|\b\d{2,3}\s*%)"
+)
+_STORAGE_EXTRACT_RE = re.compile(r"(?iu)\b(32|64|128|256|512)\s*(?:gb|гб)\b|\b([124])\s*(?:tb|тб)\b")
+
+
+def _canonical_model_title_for_used(
+    raw_title: str,
+    brand: Optional[str],
+    model: Optional[str],
+    canonical_key: Optional[str],
+) -> str:
+    """TG-21: строит чистое каноническое название модели без текста частного объявления."""
+    storage_str = ""
+    for src in (canonical_key or "", raw_title or ""):
+        m = _STORAGE_EXTRACT_RE.search(src)
+        if m:
+            storage_str = f"{m.group(1)}GB" if m.group(1) else f"{m.group(2)}TB"
+            break
+    if brand and model:
+        b = str(brand).strip()
+        mod = str(model).strip()
+        base = mod if mod.lower().startswith(b.lower()) else f"{b} {mod}"
+        if storage_str and storage_str.lower() not in base.lower().replace(" ", ""):
+            return f"{base} {storage_str}".strip()
+        return base.strip()
+    cleaned = _USED_AD_NOISE_RE.sub(" ", str(raw_title or ""))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.-/|")
+    return cleaned or str(raw_title or "").strip()
+
+
 def prepare_legacy_offer_v2(
     product: Dict[str, Any],
     canonical_key: Optional[str] = None,
@@ -480,7 +532,13 @@ def prepare_legacy_offer_v2(
     )
     brand, model = _clean_brand_and_model(brand, model)
 
-    # 3. Canonical Product
+    # 3. Canonical Product (TG-21: изолируем данные индивидуальных Б/У экземпляров от канонической карточки)
+    norm_cond = Condition.normalize(product.get("condition"), default=Condition.NEW)
+    is_ind_used = _is_individual_used_item(norm_cond, channel_type, seller_id, image_url)
+    canon_title = _canonical_model_title_for_used(title, brand, model, canonical_key) if is_ind_used else title
+    canon_image_url = "" if is_ind_used else image_url
+    canon_title_offer_id = None if is_ind_used else f"off_{pid}"
+
     return {
         "seller_id": seller_id,
         "seller_slug": seller_slug,
@@ -495,6 +553,10 @@ def prepare_legacy_offer_v2(
         "product_id": canonical_product_id(canonical_key),
         "canonical_key": canonical_key,
         "title": title,
+        "canonical_title": canon_title,
+        "canonical_image_url": canon_image_url,
+        "canonical_title_offer_id": canon_title_offer_id,
+        "is_individual_used": 1 if is_ind_used else 0,
         "category": clean_category,
         "brand": brand,
         "model": model,
@@ -507,7 +569,7 @@ def prepare_legacy_offer_v2(
         "url": url,
         "price": price,
         "old_price": old_price,
-        "condition": Condition.normalize(product.get("condition"), default=Condition.NEW),
+        "condition": norm_cond,
         "availability": Availability.normalize(product.get("availability"), default=Availability.IN_STOCK),
         "city": city,
         "published_at": product.get("published_at"),
@@ -775,16 +837,20 @@ def _write_legacy_offers_v2(
             id, canonical_key, title, category, brand, model, item_kind, description, image_url, title_offer_id, created_at, updated_at
         )
         SELECT json_extract(value, '$.product_id'), json_extract(value, '$.canonical_key'),
-               json_extract(value, '$.title'), json_extract(value, '$.category'),
+               COALESCE(json_extract(value, '$.canonical_title'), json_extract(value, '$.title')),
+               json_extract(value, '$.category'),
                json_extract(value, '$.brand'),
                json_extract(value, '$.model'),
                COALESCE(json_extract(value, '$.item_kind'), 'device'),
-               json_extract(value, '$.description'), json_extract(value, '$.image_url'),
-               json_extract(value, '$.offer_id'), ?1, ?1
+               json_extract(value, '$.description'),
+               COALESCE(json_extract(value, '$.canonical_image_url'), ''),
+               json_extract(value, '$.canonical_title_offer_id'), ?1, ?1
         FROM json_each(?2) WHERE true
         ON CONFLICT(id) DO UPDATE SET
-            title = CASE WHEN canonical_products.title_offer_id IS NULL
-                           OR canonical_products.title_offer_id = excluded.title_offer_id
+            title = CASE WHEN excluded.title_offer_id IS NOT NULL
+                           AND (canonical_products.title_offer_id IS NULL
+                                OR canonical_products.title_offer_id LIKE 'off_olx_%'
+                                OR canonical_products.title_offer_id = excluded.title_offer_id)
                          THEN excluded.title ELSE canonical_products.title END,
             category = CASE WHEN EXISTS (
                                 SELECT 1 FROM category_ai_verdicts v
@@ -793,15 +859,23 @@ def _write_legacy_offers_v2(
                                 SELECT 1 FROM product_category_tags t
                                 WHERE t.product_id = canonical_products.id
                             ) THEN canonical_products.category
-                            WHEN canonical_products.title_offer_id IS NULL
-                              OR canonical_products.title_offer_id = excluded.title_offer_id
+                            WHEN excluded.title_offer_id IS NOT NULL
+                              AND (canonical_products.title_offer_id IS NULL
+                                   OR canonical_products.title_offer_id LIKE 'off_olx_%'
+                                   OR canonical_products.title_offer_id = excluded.title_offer_id)
                             THEN excluded.category ELSE canonical_products.category END,
             brand = COALESCE(canonical_products.brand, excluded.brand),
             model = COALESCE(canonical_products.model, excluded.model),
             item_kind = COALESCE(canonical_products.item_kind, excluded.item_kind),
-            title_offer_id = COALESCE(canonical_products.title_offer_id, excluded.title_offer_id),
+            title_offer_id = CASE WHEN excluded.title_offer_id IS NOT NULL
+                                    AND (canonical_products.title_offer_id IS NULL
+                                         OR canonical_products.title_offer_id LIKE 'off_olx_%')
+                                  THEN excluded.title_offer_id
+                                  ELSE canonical_products.title_offer_id END,
             description = '',
-            image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE canonical_products.image_url END,
+            image_url = CASE WHEN excluded.image_url != ''
+                             THEN excluded.image_url
+                             ELSE canonical_products.image_url END,
             updated_at = excluded.updated_at
         """,
         (timestamp, _json_param(items)),
