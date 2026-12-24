@@ -1496,6 +1496,26 @@
       color: var(--badge-discount-text);
     }
 
+    .badge-availability-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.14);
+      color: #b45309;
+      border: 1px solid rgba(245, 158, 11, 0.42);
+      white-space: nowrap;
+    }
+
+    [data-theme="dark"] .badge-availability-check {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.45);
+    }
+
     .detail-options {
       display: flex;
       flex-wrap: wrap;
@@ -12986,6 +13006,7 @@
                 <div class="card-price-prefix">лучшая цена</div>
                 <div class="card-price-main">${minP ? 'от ' + formatPrice(minP) : 'Нет в наличии'}</div>
                 <div>${oldPriceHtml}</div>
+                ${bestOff && bestOff.needs_availability_check ? '<div style="margin-top:4px;"><span class="badge-availability-check" title="Товар не попал в последнюю полную сводку — уточните наличие у продавца">⚠️ ' + escapeHtml(bestOff.availability_label || 'Уточнить наличие') + '</span></div>' : ''}
                 ${offerPromoBadgesHtml(bestOff, true)}
               </div>
               <div style="display:flex; gap: 8px; align-items: center;">
@@ -14002,6 +14023,10 @@
       let badgesHtml = '';
       if (data.best_new_price) badgesHtml += '<span class="badge badge-condition-new">✨ Новые от ' + formatPrice(data.best_new_price) + '</span>';
       if (data.best_used_price) badgesHtml += '<span class="badge badge-condition-used">🔄 ' + nonNewLabel(offers.filter(o => o.is_purchasable).map(o => o.condition)) + ' от ' + formatPrice(data.best_used_price) + '</span>';
+      const primaryOffer = data.selected_offer || data.best_offer || offers.find(o => o.is_purchasable);
+      if (primaryOffer && primaryOffer.needs_availability_check) {
+        badgesHtml += '<span class="badge badge-availability-check" title="Наличие не подтверждено в последней полной сводке — уточните у продавца">⚠️ ' + escapeHtml(primaryOffer.availability_label || 'Уточнить наличие') + '</span>';
+      }
       if (prod.brand) badgesHtml += '<span class="badge badge-sellers">Бренд: ' + escapeHtml(prod.brand) + '</span>';
       const detailBarcode = prod.barcode || (prod.attributes && prod.attributes.barcode) || (data.barcodes && data.barcodes[0]);
       if (detailBarcode) badgesHtml += '<span class="badge badge-barcode" style="background:rgba(59,130,246,0.12); color:#2563eb; border:1px solid rgba(59,130,246,0.3); font-weight:600;" title="Штрихкод (EAN/GTIN)">🏷️ ' + escapeHtml(detailBarcode) + '</span>';
@@ -14490,6 +14515,9 @@
             factsHtml += ' <span class="delivery-kz-badge" title="Доставка по всему Казахстану">🚚 Доставка по РК</span>';
           }
         }
+        if (off.needs_availability_check) {
+          factsHtml += '<div style="margin:4px 0;"><span class="badge-availability-check" title="Товар не попал в последнюю полную сводку — уточните наличие у продавца">⚠️ ' + escapeHtml(off.availability_label || 'Уточнить наличие') + '</span></div>';
+        }
         factsHtml += '<div>' + escapeHtml(offerObservationText(off)) + '</div>';
 
         if (off.warranty) factsHtml += '<div>Гарантия: ' + escapeHtml(off.warranty) + '</div>';
@@ -14848,8 +14876,12 @@
       const parts = [];
       if (prov.source) parts.push('Источник: ' + prov.source);
       parts.push(off.observed_at ? 'наблюдение ' + formatDateTime(off.observed_at) : 'время наблюдения неизвестно');
-      const freshness = { fresh: 'цена свежая', aging: 'цена могла измениться', stale: 'цена устарела' }[off.freshness];
-      if (freshness) parts.push(freshness);
+      if (off.needs_availability_check) {
+        parts.push('наличие не подтверждено — уточните у продавца');
+      } else {
+        const freshness = { fresh: 'цена свежая', aging: 'цена могла измениться', stale: 'цена устарела' }[off.freshness];
+        if (freshness) parts.push(freshness);
+      }
       return parts.join(', ');
     }
 

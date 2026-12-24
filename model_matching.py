@@ -62,12 +62,16 @@ def _family_key(title: str) -> Optional[str]:
             brand = BRAND_MAP[t]
             break
 
-    # 3.1. Apple iPhone
+    # 3.1. Apple iPhone (TG-13: различаем 16e / 17 Air / Pro / Pro Max / Plus / Mini)
     if 'iphone' in tokens or 'айфон' in tokens:
         brand = 'apple'
-        m = re.search(r'(?:iphone|айфон)\s*(?:se|\d{1,2})(?:\s*(?:pro\s*max|plus|pro|mini))?', cleaned)
+        m = re.search(
+            r'(?:iphone|айфон)\s*(?:se|\d{1,2}\s*(?:pro\s*max|plus|pro|mini|air|e(?=\b|[^a-zа-я]))?)',
+            cleaned,
+        )
         if m:
             model = m.group(0).replace('айфон', 'iphone').strip()
+            model = re.sub(r'(\d{1,2})\s+e\b', r'\1e', model)
             # убираем двойные пробелы
             model = re.sub(r'\s+', ' ', model)
             return f'apple:{model}:{cap_val}' if cap_val else f'apple:{model}'

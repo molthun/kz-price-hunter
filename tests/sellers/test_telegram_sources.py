@@ -832,6 +832,131 @@ class TestTelegramV701AcceptanceFixes(unittest.TestCase):
         self.assertEqual(by_offer_id["off_needs_verif"]["availability_label"], "Уточнить наличие")
         self.assertTrue(by_offer_id["off_needs_verif"]["is_purchasable"])
 
+    def test_tg13_no_mismerge_iphone16e_demo_dualsim_bundle_or_noisy_olx(self):
+        conn = _make_memory_db()
+        src = _seed_fourmobile(conn)
+        now_iso = datetime.now(timezone.utc).isoformat()
+
+        # Предсоздаём проблемные канонические карточки из реальной БД
+        bad_cards = [
+            ("prod_16_bundle", "apple:iphone 16:128gb", "Смартфон Apple iPhone 16 128Gb Teal + Наушники Apple AirPods 4 Белый + Адаптер Apple Power Adapter 20W USB-C Белый"),
+            ("prod_15_demo", "apple:iphone 15:128gb", "Смартфон Apple iPhone 15 6/128GB Green (3M426ZF/A) Demo"),
+            ("prod_16p_dual", "apple:iphone 16 pro:128gb", "Смартфон Apple iPhone 16 Pro Dual Sim 128Gb Black Titanium"),
+            ("prod_11_olx", "apple:iphone 11:128gb", "Iphon 11 состаяние харашоый дисплей оригинал"),
+        ]
+        for pid, ckey, title in bad_cards:
+            conn.execute(
+                "INSERT INTO canonical_products (id, canonical_key, title, category, created_at, updated_at) VALUES (?, ?, ?, 'smartphones', ?, ?)",
+                (pid, ckey, title, now_iso, now_iso),
+            )
+        conn.commit()
+
+        posts = [
+            FetchedPost(
+                platform=SocialPlatform.TELEGRAM, channel_handle="formobilekz",
+                post_id="4145", post_url="https://t.me/formobilekz/4145",
+                text="📱\niPhone 16E 128Gb белый\n🔋\n95%\n💵\n195 000₸",
+                published_at="2026-12-20T10:00:00+00:00",
+            ),
+            FetchedPost(
+                platform=SocialPlatform.TELEGRAM, channel_handle="formobilekz",
+                post_id="4273", post_url="https://t.me/formobilekz/4273",
+                text="📱\niPhone 15 128Gb\n🔋\n76%\n💵\n200 000₸",
+                published_at="2026-12-20T11:00:00+00:00",
+            ),
+            FetchedPost(
+                platform=SocialPlatform.TELEGRAM, channel_handle="formobilekz",
+                post_id="4027", post_url="https://t.me/formobilekz/4027",
+                text="📱\niPhone 16 Pro 128Gb eSIM белый\n🔋\n92%\n💵\n345 000₸",
+                published_at="2026-12-20T12:00:00+00:00",
+            ),
+            FetchedPost(
+                platform=SocialPlatform.TELEGRAM, channel_handle="formobilekz",
+                post_id="4047", post_url="https://t.me/formobilekz/4047",
+                text="📱\niPhone 11 128Gb белый\n🔋\n72%\n💵\n80 000₸",
+                published_at="2026-12-20T13:00:00+00:00",
+            ),
+        ]
+        with patch.object(TelegramChannelConnector, "fetch", return_value=posts):
+            res = social_ingest.ingest_source(src, conn=conn)
+            self.assertEqual(res.active_offers, 4)
+
+        by_url = {}
+        for r in conn.execute(
+            """
+            SELECT o.url, o.product_id, cp.title AS cp_title, cp.canonical_key
+            FROM offers o JOIN canonical_products cp ON cp.id = o.product_id
+            WHERE o.channel_id = 'chan_fourmobile_telegram_formobilekz'
+            """
+        ).fetchall():
+            by_url[r["url"]] = dict(r)
+
+        # 4145 (16e) не склеен с бандлом iPhone 16 + AirPods
+        self.assertNotEqual(by_url["https://t.me/formobilekz/4145"]["product_id"], "prod_16_bundle")
+        self.assertIn("16e", by_url["https://t.me/formobilekz/4145"]["canonical_key"])
+        self.assertNotIn("AirPods", by_url["https://t.me/formobilekz/4145"]["cp_title"])
+
+        # 4273 (iPhone 15) не склеен с Demo
+        self.assertNotEqual(by_url["https://t.me/formobilekz/4273"]["product_id"], "prod_15_demo")
+        self.assertNotIn("Demo", by_url["https://t.me/formobilekz/4273"]["cp_title"])
+
+        # 4027 (eSIM) не склеен с Dual Sim
+        self.assertNotEqual(by_url["https://t.me/formobilekz/4027"]["product_id"], "prod_16p_dual")
+        self.assertNotIn("Dual Sim", by_url["https://t.me/formobilekz/4027"]["cp_title"])
+
+        # 4047 (iPhone 11) не склеен с мусорной OLX-карточкой
+        self.assertNotEqual(by_url["https://t.me/formobilekz/4047"]["product_id"], "prod_11_olx")
+        self.assertNotIn("харашоый", by_url["https://t.me/formobilekz/4047"]["cp_title"])
+
+    def test_tg14_product_detail_and_single_offer_context_expose_availability_check(self):
+        import json
+        from domain.search_core import SearchCore
+        from repositories.search_repo import SearchRepository
+        import offer_details
+
+        conn = _make_memory_db()
+        _seed_fourmobile(conn)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            "INSERT INTO canonical_products (id, canonical_key, title, category, created_at, updated_at) VALUES ('prod_11_clean', 'apple:iphone 11:128gb|clean', 'iPhone 11 128GB', 'smartphones', ?, ?)",
+            (now_iso, now_iso),
+        )
+        conn.execute(
+            """
+            INSERT INTO offers (
+                id, product_id, seller_id, channel_id, external_sku, url,
+                price, currency, city, condition, availability, is_active,
+                observed_at, created_at, updated_at, raw_payload_json
+            ) VALUES (
+                'off_soc_4047_test', 'prod_11_clean', 'seller_fourmobile', 'chan_fourmobile_telegram_formobilekz',
+                'SOC-TEST-4047', 'https://t.me/formobilekz/4047',
+                80000, 'KZT', 'Караганда', 'USED', 'in_stock', 1, ?, ?, ?, ?
+            )
+            """,
+            (
+                now_iso, now_iso, now_iso,
+                json.dumps({
+                    "availability_check_status": "needs_verification",
+                    "needs_availability_check": True,
+                    "missing_from_summaries_count": 2,
+                }),
+            ),
+        )
+        conn.commit()
+
+        # 1. Карточка товара (/api/v2/products/{product_id})
+        prod_data = SearchCore(SearchRepository(conn)).get_canonical_product("prod_11_clean")
+        self.assertIsNotNone(prod_data)
+        self.assertEqual(len(prod_data["offers"]), 1)
+        self.assertTrue(prod_data["offers"][0]["needs_availability_check"])
+        self.assertEqual(prod_data["offers"][0]["availability_label"], "Уточнить наличие")
+
+        # 2. Страница отдельного предложения (/api/v2/offers/{offer_id})
+        offer_ctx = offer_details.context(conn, "off_soc_4047_test")
+        self.assertIsNotNone(offer_ctx)
+        self.assertTrue(offer_ctx["selected_offer"]["needs_availability_check"])
+        self.assertEqual(offer_ctx["selected_offer"]["availability_label"], "Уточнить наличие")
+
     def test_tg12_service_emojis_stripped_from_normalized_titles(self):
         cases = [
             "iPhone 15 Pro 128GB 💵 345 000 ₸",

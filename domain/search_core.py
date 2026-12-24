@@ -1171,6 +1171,7 @@ class SearchCore:
                 seller_metadata_json=od.get("seller_metadata_json"),
                 title=od.get("offer_title"),
                 options=offer_options(od.get("offer_title")),
+                **offer_availability_check(od),
                 available_sizes=offer_available_sizes(od),
             )
             aggregated_offers.append(agg)

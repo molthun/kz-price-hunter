@@ -151,6 +151,54 @@ class SocialOfferPipeline:
         r"\b(?:скидк[аи]|акци[яи]|распродаж[аи]|sale|срочн(?:о|ая)|супер|шок|внимание|горячее|предложение)\b",
         re.IGNORECASE,
     )
+    _DEMO_MARKER_RE = re.compile(r"\b(?:demo|демо|витринн\w*|муляж)\b", re.IGNORECASE)
+    _NOISY_CANONICAL_RE = re.compile(
+        r"\b(?:состаяние|харашоый|срочно|торг|обмен|продам|дисплей\s+оригинал)\b",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def _is_compatible_canonical_product(cls, incoming_title: str, existing_title: str) -> Tuple[bool, str]:
+        """TG-13: проверяет совместимость входящего предложения с существующей канонической карточкой.
+        Запрещает склейку разных моделей (16e vs 16), обычных устройств с Demo, разных SIM (eSIM vs Dual SIM),
+        чужих бандлов/подарков (+ AirPods / адаптер) и мусорных OLX-заголовков."""
+        inc = str(incoming_title or "").strip()
+        ext = str(existing_title or "").strip()
+        if not inc or not ext:
+            return True, ""
+
+        # 1. Demo / витринный образец не совместим с обычным устройством
+        if bool(cls._DEMO_MARKER_RE.search(inc)) != bool(cls._DEMO_MARKER_RE.search(ext)):
+            return False, "demo_mismatch"
+
+        # 2. Не наследовать чужие бандлы/подарки («+ AirPods 4 + Адаптер»)
+        try:
+            from domain.product_options import split_added_product
+            inc_gift = split_added_product(inc)[1]
+            ext_gift = split_added_product(ext)[1]
+            if bool(ext_gift) and not bool(inc_gift):
+                return False, "bundle_or_gift_mismatch"
+        except Exception:
+            if "+" in ext and "+" not in inc:
+                return False, "bundle_or_gift_mismatch"
+
+        # 3. Различие eSIM / Dual SIM / NanoSIM+eSIM
+        inc_sim = sim_variant(inc)
+        ext_sim = sim_variant(ext)
+        if inc_sim and ext_sim and inc_sim != ext_sim:
+            return False, "sim_variant_mismatch"
+
+        # 4. Разные модели / суффиксы (например, iPhone 16e vs iPhone 16)
+        inc_fam = _family_key(inc)
+        ext_fam = _family_key(ext)
+        if inc_fam and ext_fam and inc_fam != ext_fam:
+            return False, "model_mismatch"
+
+        # 5. Мусорный OLX-заголовок в существующей карточке
+        if cls._NOISY_CANONICAL_RE.search(ext) and not cls._NOISY_CANONICAL_RE.search(inc):
+            return False, "noisy_existing_title"
+
+        return True, ""
 
     def _title_lookup(self, sql: str, title: str) -> Optional[str]:
         """Значение ключа по названию; копия базы без таблиц кэша считается пустой."""
@@ -229,6 +277,29 @@ class SocialOfferPipeline:
             pack = basis["pack"]
             canonical_key = f"{canonical_key}|{pack}"
             title = f"{title} ({basis['label']})"
+
+        # TG-13: проверяем совместимость с существующей канонической карточкой перед привязкой.
+        # Не допускаем склейку с Demo, чужими бандлами/подарками, несовместимым SIM, другой моделью (16e vs 16)
+        # или мусорным заголовком.
+        existing_prod = self.products.get_by_canonical_key(canonical_key)
+        if existing_prod is not None:
+            ok_compat, reason = self._is_compatible_canonical_product(title, existing_prod.title)
+            if not ok_compat:
+                sim_tag = sim_variant(title)
+                if reason == "sim_variant_mismatch" and sim_tag:
+                    canonical_key = f"{canonical_key}|sim:{sim_tag}"
+                elif reason == "model_mismatch":
+                    fam = _family_key(title)
+                    canonical_key = fam or f"k2:social:{hashlib.sha256(title.lower().encode('utf-8')).hexdigest()[:12]}"
+                else:
+                    canonical_key = f"{canonical_key}|clean"
+                # Если и с новым ключом карточка конфликтует (например, тоже Demo) — изолируем по хэшу
+                recheck = self.products.get_by_canonical_key(canonical_key)
+                if recheck is not None:
+                    ok2, _ = self._is_compatible_canonical_product(title, recheck.title)
+                    if not ok2:
+                        canonical_key = f"k2:social:{hashlib.sha256(title.lower().encode('utf-8')).hexdigest()[:12]}"
+
         product = self.products.get_or_create_canonical(
             canonical_key=canonical_key,
             title=title,
