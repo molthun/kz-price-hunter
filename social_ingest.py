@@ -50,6 +50,8 @@ class IngestResult:
     offers: int = 0
     sold_events: int = 0
     active_offers: int = 0
+    rejected: int = 0
+    rejection_reasons: Optional[Dict[str, int]] = None
     error: str = ""
     # Сбой фото не отменяет успешный текстовый сбор, но виден отдельно (FA69-02)
     media_attempted: int = 0
@@ -72,6 +74,8 @@ class IngestResult:
             "offers": self.offers,
             "sold_events": self.sold_events,
             "active_offers": self.active_offers,
+            "rejected": self.rejected,
+            "rejection_reasons": dict(self.rejection_reasons or {}),
             "error": self.error,
             "media_attempted": self.media_attempted,
             "media_fetched": self.media_fetched,
@@ -93,19 +97,40 @@ def _ingest_error_text(exc: BaseException) -> str:
 def ingest_source(source: SocialSource,
                   connector: Optional[Any] = None,
                   conn: Optional[Any] = None,
-                  now_iso: Optional[str] = None) -> IngestResult:
+                  now_iso: Optional[str] = None,
+                  *,
+                  cache_media: bool = True,
+                  media_store: Optional[Any] = None,
+                  media_fetcher: Optional[Any] = None) -> IngestResult:
     """Один проход по источнику. Не бросает исключений коннектора — только фиксирует статус.
 
     События прохода несут source_id и seller_id источника (S2-E24, V07)."""
     from telemetry import correlation_context
     with correlation_context(source_id=source.id, seller_id=getattr(source, "seller_id", None) or None):
-        return _ingest_source(source, connector=connector, conn=conn, now_iso=now_iso)
+        extra: Dict[str, Any] = {}
+        if not cache_media:
+            extra["cache_media"] = False
+        if media_store is not None:
+            extra["media_store"] = media_store
+        if media_fetcher is not None:
+            extra["media_fetcher"] = media_fetcher
+        return _ingest_source(
+            source,
+            connector=connector,
+            conn=conn,
+            now_iso=now_iso,
+            **extra,
+        )
 
 
 def _ingest_source(source: SocialSource,
                    connector: Optional[Any] = None,
                    conn: Optional[Any] = None,
-                   now_iso: Optional[str] = None) -> IngestResult:
+                   now_iso: Optional[str] = None,
+                   *,
+                   cache_media: bool = True,
+                   media_store: Optional[Any] = None,
+                   media_fetcher: Optional[Any] = None) -> IngestResult:
     result = IngestResult(
         source_id=source.id, platform=source.platform, handle=source.handle,
         status=IngestStatus.ERROR)
@@ -122,7 +147,14 @@ def _ingest_source(source: SocialSource,
         observations_repo = ContentObservationRepository(conn)
         active_connector = connector or build_connector(source.platform)
 
-        posts = active_connector.fetch(source.handle)
+        max_pages = max(1, min(int(getattr(source, "max_pages", 1) or 1), 5))
+        if max_pages > 1 and source.platform == "telegram":
+            try:
+                posts = active_connector.fetch(source.handle, max_pages=max_pages)
+            except TypeError:
+                posts = active_connector.fetch(source.handle)
+        else:
+            posts = active_connector.fetch(source.handle)
         result.posts = len(posts)
         observations = posts_to_observations(posts, source, observed_at=now_iso)
         # TG-06 / TG-07: обрабатываем посты в хронологическом порядке (от старых к новым),
@@ -136,12 +168,17 @@ def _ingest_source(source: SocialSource,
         )
 
         from domain.social_pipeline import SocialOfferPipeline
+        from domain.social_media import TelegramMediaStore
         pipeline = SocialOfferPipeline(conn)
+        active_media_store = media_store or (TelegramMediaStore() if cache_media else None)
+        media_report = MediaReport()
         candidate_count = 0
         offer_count = 0
         sold_event_count = 0
         unchanged_count = 0
         updated_count = 0
+        rejected_count = 0
+        rejection_reasons: Dict[str, int] = {}
         for observation in observations:
             # IG-03/IG-04: повторное чтение неизменённого поста с тем же content_hash
             # НЕ продлевает observed_at и expires_at и не дублирует импорт.
@@ -153,8 +190,31 @@ def _ingest_source(source: SocialSource,
                     unchanged_count += 1
                     continue
                 updated_count += 1
-            observations_repo.save_observation(observation)
             candidates = observations_repo.extract_candidates(observation)
+            # TG-24: учёт отклонённых постов барахолки
+            rej = (observation.raw_metadata or {}).get("classifieds_rejection")
+            if isinstance(rej, dict) and rej.get("reason"):
+                rejected_count += 1
+                rc = str(rej["reason"])
+                rejection_reasons[rc] = rejection_reasons.get(rc, 0) + 1
+            # TG-27: безопасное кеширование фото одиночных Telegram-постов (сбой медиа не блокирует текст)
+            if (
+                cache_media
+                and active_media_store is not None
+                and source.platform == "telegram"
+                and observation.media_urls
+                and len(candidates) == 1
+            ):
+                cached_media = active_media_store.cache_urls_sync(
+                    observation.media_urls,
+                    media_report=media_report,
+                    fetcher=media_fetcher,
+                )
+                if cached_media:
+                    obs_meta = dict(observation.raw_metadata or {})
+                    obs_meta["cached_media"] = cached_media
+                    observation.raw_metadata = obs_meta
+            observations_repo.save_observation(observation)
             candidate_count += len(candidates)
             created_offers = pipeline.process_candidates(observation, candidates)
             conn.commit()
@@ -168,6 +228,12 @@ def _ingest_source(source: SocialSource,
         result.candidates = candidate_count
         result.offers = offer_count
         result.sold_events = sold_event_count
+        result.rejected = rejected_count
+        result.rejection_reasons = rejection_reasons
+        result.media_attempted = media_report.attempted
+        result.media_fetched = media_report.fetched
+        result.media_failed = media_report.fetch_failed
+        result.media_error = media_report.summary()
         if source.channel_id:
             try:
                 row = conn.execute(

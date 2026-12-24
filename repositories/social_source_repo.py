@@ -27,26 +27,47 @@ class SocialSourceRepository(BaseRepository):
         if "full_summary_enabled" not in cols:
             self.execute("ALTER TABLE social_sources ADD COLUMN full_summary_enabled INTEGER DEFAULT 0")
             altered = True
+        if "source_mode" not in cols:
+            self.execute("ALTER TABLE social_sources ADD COLUMN source_mode TEXT DEFAULT 'store'")
+            altered = True
+        if "per_post_city" not in cols:
+            self.execute("ALTER TABLE social_sources ADD COLUMN per_post_city INTEGER DEFAULT 0")
+            altered = True
+        if "max_pages" not in cols:
+            self.execute("ALTER TABLE social_sources ADD COLUMN max_pages INTEGER DEFAULT 1")
+            altered = True
         if altered:
             self.commit()
 
     def save_source(self, source: SocialSource) -> SocialSource:
         self._ensure_city_column()
         now = utc_now_iso()
+        mode = str(getattr(source, "source_mode", "store") or "store").strip().lower()
+        if mode not in ("store", "classifieds"):
+            mode = "store"
+        per_post_city = 1 if (getattr(source, "per_post_city", False) or mode == "classifieds") else 0
+        full_summary = 0 if mode == "classifieds" else (1 if source.full_summary_enabled else 0)
+        max_pages = max(1, min(int(getattr(source, "max_pages", 1) or 1), 5))
         self.execute(
             """
             INSERT INTO social_sources (
-                id, platform, handle, url, seller_id, channel_id, city, full_summary_enabled, enabled,
+                id, platform, handle, url, seller_id, channel_id, city, full_summary_enabled,
+                source_mode, per_post_city, max_pages, enabled,
                 last_fetch_at, last_status, last_error, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 platform = excluded.platform,
                 handle = excluded.handle,
                 url = excluded.url,
                 seller_id = excluded.seller_id,
                 channel_id = excluded.channel_id,
-                city = CASE WHEN excluded.city != '' THEN excluded.city ELSE social_sources.city END,
+                city = CASE WHEN excluded.source_mode = 'classifieds' THEN ''
+                            WHEN excluded.city != '' THEN excluded.city
+                            ELSE social_sources.city END,
                 full_summary_enabled = excluded.full_summary_enabled,
+                source_mode = excluded.source_mode,
+                per_post_city = excluded.per_post_city,
+                max_pages = excluded.max_pages,
                 enabled = excluded.enabled,
                 last_fetch_at = excluded.last_fetch_at,
                 last_status = excluded.last_status,
@@ -60,8 +81,11 @@ class SocialSourceRepository(BaseRepository):
                 source.url,
                 source.seller_id,
                 source.channel_id,
-                (source.city or "").strip(),
-                1 if source.full_summary_enabled else 0,
+                "" if mode == "classifieds" else (source.city or "").strip(),
+                full_summary,
+                mode,
+                per_post_city,
+                max_pages,
                 1 if source.enabled else 0,
                 source.last_fetch_at,
                 source.last_status,
@@ -71,15 +95,25 @@ class SocialSourceRepository(BaseRepository):
             ),
         )
         self.commit()
+        source.source_mode = mode
+        source.per_post_city = bool(per_post_city)
+        source.full_summary_enabled = bool(full_summary)
+        source.max_pages = max_pages
         source.updated_at = now
         return source
 
     def add_source(self, platform: str, handle: str, url: str = "",
                    seller_id: str = "", channel_id: str = "",
                    enabled: bool = True, city: str = "",
-                   full_summary_enabled: bool = False) -> SocialSource:
+                   full_summary_enabled: bool = False,
+                   source_mode: str = "store",
+                   per_post_city: bool = False,
+                   max_pages: int = 1) -> SocialSource:
         """Добавляет или обновляет источник по паре (platform, handle)."""
         normalized = normalize_handle(platform, handle)
+        mode = str(source_mode or "store").strip().lower()
+        if mode not in ("store", "classifieds"):
+            mode = "store"
         source = SocialSource(
             id=source_id(platform, normalized),
             platform=platform,
@@ -87,8 +121,11 @@ class SocialSourceRepository(BaseRepository):
             url=url,
             seller_id=seller_id,
             channel_id=channel_id,
-            city=(city or "").strip(),
-            full_summary_enabled=bool(full_summary_enabled),
+            city="" if mode == "classifieds" else (city or "").strip(),
+            full_summary_enabled=False if mode == "classifieds" else bool(full_summary_enabled),
+            source_mode=mode,
+            per_post_city=bool(per_post_city or mode == "classifieds"),
+            max_pages=max(1, min(int(max_pages or (3 if mode == "classifieds" else 1)), 5)),
             enabled=enabled,
         )
         return self.save_source(source)

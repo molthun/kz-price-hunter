@@ -58,3 +58,10 @@
 - `domain/search_core.py`, `offer_details.py`, `domain/seller_showcase.py`: Б/У и уценённые предложения никогда не наследуют `canonical_products.image_url`; `/offer/<id>` отображает собственные характеристики экземпляра (АКБ, цвет, память) из `raw_payload_json`.
 - `web/templates/search_first.html`: скрытие `#detailPhotoStatus` при отсутствии фото устраняет дубль сообщений на мобильном экране; каноническая галерея не подмешивает фото `USED`/`OPEN_BOX` офферов.
 - Регрессия: `test_tg21_used_instance_isolation_telegram_olx_telegram` в `tests/sellers/test_telegram_sources.py`.
+
+## TG-22–TG-28 (v7.0.9): IT Барахолка KZ и универсальные фото Telegram
+
+- **Источник и пагинация (`domain/social_connector.py`, `repositories/social_source_repo.py`):** обратносуместимые поля `social_sources.source_mode` (`store`/`classifieds`), `per_post_city`, `max_pages` (1–5); пагинация `?before=`, дедупликация между страницами, отделение служебного футера, ссылка оригинала (`t.me/itbazarkz/<id>`), запрет `full_summary_enabled` для `classifieds`, 14-дневный TTL от `published_at`.
+- **Парсер барахолки (`domain/telegram_classifieds_parser.py`):** фильтр `#куплю` / услуг / подписок / рассрочек / договорных цен; город строго из тега объявления (справочник `KZ_CITIES_MAP`, `#Казахстан` не локальный); состояние только по подтверждению; изоляция комплектов ПК (`bundle:`); фолбэк на `ai_router.run("social_price_parse", ...)` (`qwen3.5:9b`) с `untrusted_block` и `_price_grounded_in_text`.
+- **Универсальные фото (`domain/social_media.py`, `web/server.py`):** `TelegramMediaStore` (allowlist `.telesco.pe` / `.cdn-telegram.org`, `PublicOnlyResolver`, PIL JPEG + thumb `480px`, SHA-256 дедуп, бюджет `TELEGRAM_MEDIA_MAX_MB`, выдача `/api/media/telegram/{filename}`, `cleanup_orphans()`). При резервном копировании/откате включать каталог `$DATA_DIR/media/telegram`.
+- **Тесты:** `tests/sellers/test_telegram_itbazar_media.py`, регрессии `tests/sellers/test_telegram_sources.py` (`4mobile` + `TG-21`).

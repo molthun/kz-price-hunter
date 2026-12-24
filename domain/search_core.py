@@ -1131,6 +1131,20 @@ class SearchCore:
             pay = offer_payment_terms(od)
             basis = offer_price_basis(od)
 
+            raw_pl = od.get("raw_payload_json")
+            pl_dict: Dict[str, Any] = {}
+            if isinstance(raw_pl, str) and raw_pl.strip():
+                try:
+                    parsed_pl = json.loads(raw_pl)
+                    if isinstance(parsed_pl, dict):
+                        pl_dict = parsed_pl
+                except Exception:
+                    pl_dict = {}
+            elif isinstance(raw_pl, dict):
+                pl_dict = raw_pl
+            is_priv = bool(od.get("is_private_seller")) or bool(pl_dict.get("is_private_seller")) or bool(pl_dict.get("is_classifieds"))
+            is_individual_media = cond in (Condition.USED, Condition.OPEN_BOX) or is_priv
+
             agg = AggregatedOffer(
                 id=od["id"],
                 product_id=od["product_id"],
@@ -1147,11 +1161,11 @@ class SearchCore:
                 availability=avail,
                 city=od.get("city", "Казахстан"),
                 url=od["url"],
-                # TG-21: индивидуальный экземпляр Б/У / уценки никогда не подставляет чужое фото из канонической карточки
+                # TG-21 / TG-27: индивидуальный экземпляр (Б/У, уценка, частное объявление) никогда не подставляет чужое фото из канонической карточки
                 image_url=(
                     upgrade_image_url(
                         od.get("image_url")
-                        if cond in (Condition.USED, Condition.OPEN_BOX)
+                        if is_individual_media
                         else (od.get("image_url") or product.image_url)
                     )
                     or None
@@ -1160,7 +1174,7 @@ class SearchCore:
                 freshness=fresh_status,
                 is_purchasable=is_purch,
                 expires_at=exp_at,
-                is_private_seller=bool(od.get("is_private_seller")),
+                is_private_seller=is_priv,
                 installment_available=pay.get("installment_available", False),
                 installment_months=pay.get("installment_months"),
                 credit_available=pay.get("credit_available", False),

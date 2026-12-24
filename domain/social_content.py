@@ -151,6 +151,7 @@ class ExtractedOfferCandidate:
     battery_pct: Optional[str] = None
     cosmetic_grade: Optional[str] = None
     instance_id: Optional[str] = None
+    extra_meta: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -521,6 +522,64 @@ class SocialContentExtractor:
             # исходного объявления, а НЕ новое товарное предложение.
             if meta.get("reply_to_post_id") and is_sold_status_text(raw_text):
                 return []
+
+            # TG-22–TG-26: режим барахолки (classifieds / per_post_city) использует
+            # специализированный парсер частных объявлений, не затрагивая 4mobile.
+            if str(meta.get("source_mode") or "store").strip().lower() == "classifieds":
+                from domain.telegram_classifieds_parser import TelegramClassifiedsParser
+
+                handle = str(meta.get("handle") or "").strip().lstrip("@")
+                ch_url = str(meta.get("post_url") or "").strip()
+                parsed_cls = TelegramClassifiedsParser.parse(
+                    raw_text,
+                    post_id=str(observation.post_id or ""),
+                    channel_handle=handle,
+                    channel_post_url=ch_url,
+                )
+                if parsed_cls.rejection is not None:
+                    meta["classifieds_rejection"] = {
+                        "post_id": parsed_cls.rejection.post_id,
+                        "reason": parsed_cls.rejection.reason,
+                        "title_preview": parsed_cls.rejection.title_preview,
+                        "original_url": parsed_cls.rejection.original_url,
+                    }
+                    observation.raw_metadata = meta
+                ns = parsed_cls.original_namespace or handle or "tg"
+                orig_pid = parsed_cls.original_post_id or str(observation.post_id or "")
+                for item in parsed_cls.items:
+                    inst_key = f"cls:{ns}:{orig_pid}:{item.item_key}"
+                    candidates.append(
+                        ExtractedOfferCandidate(
+                            raw_title=item.title,
+                            price=item.price,
+                            condition=item.condition,
+                            city=item.city,
+                            availability=item.availability,
+                            confidence=item.confidence,
+                            expires_at=default_expires,
+                            raw_snippet=item.raw_snippet,
+                            is_unit_price=bool(item.unit and item.unit != "шт"),
+                            quantity=float(item.quantity) if item.quantity else None,
+                            unit=item.unit,
+                            variant_key=inst_key,
+                            instance_id=inst_key,
+                            extra_meta={
+                                "is_classifieds": True,
+                                "is_private_seller": True,
+                                "is_bundle": item.is_bundle,
+                                "condition_confirmed": item.condition_confirmed,
+                                "warranty_note": item.warranty_note,
+                                "defect_note": item.defect_note,
+                                "needs_moderation": item.needs_moderation,
+                                "moderation_reason": item.moderation_reason,
+                                "original_post_url": parsed_cls.original_url or ch_url,
+                                "channel_post_url": ch_url,
+                                "topic": parsed_cls.topic or str(meta.get("topic") or ""),
+                                "ai_assisted": item.ai_assisted,
+                            },
+                        )
+                    )
+                return candidates
 
         if platform == "telegram" and len(lines) >= 2:
             from domain.instagram_price_parser import InstagramPriceParser

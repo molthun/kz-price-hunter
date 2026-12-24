@@ -186,3 +186,268 @@ async def fetch_image(url: str) -> FetchedImage:
     except (aiohttp.ClientError, OSError):
         raise MediaError("network") from None
     return await asyncio.to_thread(prepare_image, raw)
+
+
+# ---------------------------------------------------------------------------
+# TG-27: Универсальный безопасный кеш фотографий Telegram (SSRF + дедуп + лимиты)
+# ---------------------------------------------------------------------------
+
+import hashlib
+import os
+import re
+from pathlib import Path
+
+TELEGRAM_CDN_SUFFIXES = (".telesco.pe", ".cdn-telegram.org")
+MAX_IMAGES_PER_OFFER = 8
+THUMB_IMAGE_SIDE = 480
+DEFAULT_MEDIA_BUDGET_BYTES = 512 * 1024 * 1024  # 512 MiB
+_SAFE_MEDIA_FILENAME_RE = re.compile(r"^[0-9a-f]{64}(?:_thumb)?\.jpg$")
+
+
+def check_telegram_media_url(url: str) -> None:
+    """TG-27 SSRF-проверка: только разрешённые HTTPS-хосты Telegram CDN без приватных IP."""
+    check_url(url)
+    parts = urlsplit(str(url))
+    host = (parts.hostname or "").strip().lower().rstrip(".")
+    if not any(host.endswith(suf) for suf in TELEGRAM_CDN_SUFFIXES):
+        raise MediaError("disallowed_host")
+
+
+async def _download_telegram_media(url: str) -> bytes:
+    """Скачивает фото с Telegram CDN с проверкой каждого редиректа по allowlist и PublicOnlyResolver."""
+    connector = aiohttp.TCPConnector(
+        resolver=PublicOnlyResolver(),
+        ssl=ssl.create_default_context(cafile=certifi.where()),
+    )
+    timeout = aiohttp.ClientTimeout(total=FETCH_TIMEOUT_SEC)
+    async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
+        current = url
+        for _ in range(MAX_REDIRECTS + 1):
+            check_telegram_media_url(current)
+            async with session.get(current, allow_redirects=False) as response:
+                if response.status in (301, 302, 303, 307, 308):
+                    location = response.headers.get("Location")
+                    if not location:
+                        raise MediaError("bad_redirect")
+                    current = urljoin(current, location)
+                    continue
+                if response.status == 429:
+                    raise MediaError("http_429")
+                if response.status != 200:
+                    raise MediaError(f"http_{response.status}")
+                content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                if content_type not in ALLOWED_CONTENT_TYPES:
+                    raise MediaError("unsupported_format")
+                if (response.content_length or 0) > MAX_IMAGE_BYTES:
+                    raise MediaError("too_large")
+                body = bytearray()
+                async for chunk in response.content.iter_chunked(64 * 1024):
+                    body.extend(chunk)
+                    if len(body) > MAX_IMAGE_BYTES:
+                        raise MediaError("too_large")
+                return bytes(body)
+        raise MediaError("too_many_redirects")
+
+
+def prepare_image_and_thumb(raw: bytes) -> tuple[bytes, bytes]:
+    """Проверяет содержимое изображения через PIL и возвращает (full_jpeg, thumb_jpeg)."""
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.format not in ALLOWED_FORMATS:
+                raise MediaError("unsupported_format")
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise MediaError("too_many_pixels")
+            image.load()
+            rgb = image.convert("RGB")
+            full_img = rgb.copy()
+            full_img.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
+            full_out = io.BytesIO()
+            full_img.save(full_out, format="JPEG", quality=85)
+
+            thumb_img = rgb.copy()
+            thumb_img.thumbnail((THUMB_IMAGE_SIDE, THUMB_IMAGE_SIDE))
+            thumb_out = io.BytesIO()
+            thumb_img.save(thumb_out, format="JPEG", quality=80)
+            return full_out.getvalue(), thumb_out.getvalue()
+    except MediaError:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise MediaError("bad_image") from None
+
+
+class TelegramMediaStore:
+    """Локальный persistent-кеш фотографий Telegram с дедупликацией по SHA-256 и бюджетом диска."""
+
+    def __init__(self, root_dir: Optional[str] = None, budget_bytes: Optional[int] = None):
+        if root_dir:
+            self.root = Path(root_dir)
+        else:
+            data_dir = os.environ.get("DATA_DIR", "data")
+            self.root = Path(data_dir) / "media" / "telegram"
+        if budget_bytes is not None:
+            self.budget_bytes = int(budget_bytes)
+        else:
+            try:
+                mb = int(os.environ.get("TELEGRAM_MEDIA_MAX_MB", "512"))
+            except ValueError:
+                mb = 512
+            self.budget_bytes = max(1, mb) * 1024 * 1024
+
+    def _paths_for_hash(self, digest: str) -> tuple[Path, Path]:
+        sub = self.root / digest[:2]
+        return sub / f"{digest}.jpg", sub / f"{digest}_thumb.jpg"
+
+    def cache_stats(self) -> Dict[str, Any]:
+        if not self.root.exists():
+            return {"files": 0, "unique_hashes": 0, "total_bytes": 0, "budget_bytes": self.budget_bytes}
+        files = 0
+        total_bytes = 0
+        hashes = set()
+        for p in self.root.rglob("*.jpg"):
+            if not p.is_file():
+                continue
+            files += 1
+            try:
+                total_bytes += p.stat().st_size
+            except OSError:
+                pass
+            name = p.name
+            if name.endswith("_thumb.jpg"):
+                hashes.add(name[:-10])
+            elif name.endswith(".jpg"):
+                hashes.add(name[:-4])
+        return {
+            "files": files,
+            "unique_hashes": len(hashes),
+            "total_bytes": total_bytes,
+            "budget_bytes": self.budget_bytes,
+        }
+
+    def store_bytes(self, raw: bytes) -> Dict[str, str]:
+        """Валидирует, перекодирует и сохраняет изображение (дедуп по SHA-256)."""
+        full_bytes, thumb_bytes = prepare_image_and_thumb(raw)
+        digest = hashlib.sha256(full_bytes).hexdigest()
+        full_path, thumb_path = self._paths_for_hash(digest)
+        if not full_path.exists() or not thumb_path.exists():
+            stats = self.cache_stats()
+            needed = len(full_bytes) + len(thumb_bytes)
+            if stats["total_bytes"] + needed > self.budget_bytes:
+                raise MediaError("disk_budget_exceeded")
+            full_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_full = full_path.with_suffix(".tmp")
+            tmp_thumb = thumb_path.with_suffix(".tmp")
+            tmp_full.write_bytes(full_bytes)
+            tmp_thumb.write_bytes(thumb_bytes)
+            tmp_full.replace(full_path)
+            tmp_thumb.replace(thumb_path)
+        return {
+            "hash": digest,
+            "url": f"/api/media/telegram/{digest}.jpg",
+            "thumb_url": f"/api/media/telegram/{digest}_thumb.jpg",
+        }
+
+    def resolve_local_file(self, filename: str) -> Optional[Path]:
+        """Безопасно разрешает имя файла кеша (без произвольного URL-прокси и path traversal)."""
+        name = str(filename or "").strip()
+        if not _SAFE_MEDIA_FILENAME_RE.fullmatch(name):
+            return None
+        digest = name[:64]
+        target = (self.root / digest[:2] / name).resolve()
+        try:
+            target.relative_to(self.root.resolve())
+        except ValueError:
+            return None
+        return target if target.is_file() else None
+
+    async def cache_urls_async(
+        self,
+        urls: List[str],
+        *,
+        media_report: Optional[MediaReport] = None,
+        fetcher: Optional[Any] = None,
+        max_images: int = MAX_IMAGES_PER_OFFER,
+    ) -> List[Dict[str, str]]:
+        """Загружает и кеширует список фото поста; сбой медиа не бросает исключение наружу."""
+        cached: List[Dict[str, str]] = []
+        seen_hashes = set()
+        limit = max(1, min(int(max_images or MAX_IMAGES_PER_OFFER), MAX_IMAGES_PER_OFFER))
+        for raw_url in (urls or [])[:limit]:
+            if media_report is not None:
+                media_report.attempted += 1
+            try:
+                if fetcher is not None:
+                    res = fetcher(raw_url)
+                    raw_bytes = await res if asyncio.iscoroutine(res) else res
+                else:
+                    raw_bytes = await _download_telegram_media(raw_url)
+                item = await asyncio.to_thread(self.store_bytes, raw_bytes)
+                if item["hash"] not in seen_hashes:
+                    seen_hashes.add(item["hash"])
+                    cached.append(item)
+                if media_report is not None:
+                    media_report.fetched += 1
+            except MediaError as exc:
+                if media_report is not None:
+                    media_report.failed(exc.code)
+            except asyncio.TimeoutError:
+                if media_report is not None:
+                    media_report.failed("timeout")
+            except Exception:
+                if media_report is not None:
+                    media_report.failed("network")
+        return cached
+
+    def cache_urls_sync(
+        self,
+        urls: List[str],
+        *,
+        media_report: Optional[MediaReport] = None,
+        fetcher: Optional[Any] = None,
+        max_images: int = MAX_IMAGES_PER_OFFER,
+    ) -> List[Dict[str, str]]:
+        """Синхронная обёртка для вызова из sync-пайплайна сбора."""
+        if not urls:
+            return []
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(
+                self.cache_urls_async(urls, media_report=media_report, fetcher=fetcher, max_images=max_images)
+            )
+        # Если уже внутри event loop — запускаем в отдельном потоке с собственным loop
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(
+                lambda: asyncio.run(
+                    self.cache_urls_async(urls, media_report=media_report, fetcher=fetcher, max_images=max_images)
+                )
+            ).result()
+
+    def cleanup_orphans(self, conn: Any) -> int:
+        """Безопасная уборка непривязанных к предложениям медиафайлов."""
+        if not self.root.exists():
+            return 0
+        referenced = set()
+        rows = conn.execute(
+            "SELECT image_url, raw_payload_json FROM offers WHERE image_url LIKE '/api/media/telegram/%' OR raw_payload_json LIKE '%/api/media/telegram/%'"
+        ).fetchall()
+        hash_re = re.compile(r"/api/media/telegram/([0-9a-f]{64})(?:_thumb)?\.jpg")
+        for r in rows:
+            for col in (r[0], r[1]):
+                if col:
+                    for m in hash_re.finditer(str(col)):
+                        referenced.add(m.group(1))
+        removed = 0
+        for p in list(self.root.rglob("*.jpg")):
+            if not p.is_file():
+                continue
+            digest = p.name[:64]
+            if digest not in referenced:
+                try:
+                    p.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+        return removed

@@ -1,6 +1,6 @@
 # Текущая передача KZ Price Hunter
 
-Обновлено 23.12.2026 (`v6.98.0`, `08f3bc5fcd`). [Правила команды](../AGENTS.md) · [Эксплуатация](OPERATIONS.md) · [План](DEVELOPMENT_PLAN.md).
+Обновлено 24.12.2026 (`v7.0.9`, ветка `candidate/v7.0.9`, база `v7.0.8` `619840bc09` + ТЗ `6dd0d4756b`). [Правила команды](../AGENTS.md) · [Эксплуатация](OPERATIONS.md) · [План](DEVELOPMENT_PLAN.md).
 
 ## Действующая модель
 
@@ -10,6 +10,12 @@
 - **Хост-локальные файлы (не коммитить и не откатывать):** `catalog_classifier.py`, `deploy/prod-host/ai_switch.sh`, `deploy/prod-host/gpu_probe.sh`, `docker-compose.stand.yml`.
 
 ## Состояние на дату записи
+
+- **24.12.2026, Antigravity — `v7.0.9` (`candidate/v7.0.9`, TG-22–TG-28: «IT Барахолка KZ» и универсальные фото Telegram; без push в `main` и без изменения живого сервера/БД):**
+  - Реализованы `TG-22–TG-28` строго по `docs/TG_ITBAZAR_MEDIA_PLAN.md`: пагинация и защита ошибок `TelegramChannelConnector`, обратносуместимые поля `source_mode`/`per_post_city`/`max_pages` в `social_sources`, парсер/фильтр `domain/telegram_classifieds_parser.py` с фолбэком на `ai_router` (`social_price_parse`, локальный `qwen3.5:9b`, проверен вживую `0.99 с`), стабильная идентичность `cls:<ns>:<orig_post_id>:<item_key>` и изоляция комплектов ПК, универсальный SSRF-безопасный кеш фото `TelegramMediaStore` (`/api/media/telegram/{filename}`, SHA-256 дедуп, миниатюры `480px`, бюджет диска, уборка сирот), обновление раздела Telegram в `/admin` и галереи `/offer/<id>`.
+  - Реальный dry-run `itbazarkzchannel` (60 постов, 3 страницы, `2.12 с`) + 2 прогона в изолированной SQLite: `57` офферов, `5` отклонённых (`buy_request: 2`, `no_confirmed_price: 2`, `service_or_subscription: 1`), `50/50` реальных фото с `cdn4.telesco.pe` (`4.19 МБ`), `sellers = 1`, `cp_with_img = 0`, 2-й прогон полностью идемпотентен (`unchanged = 60`, `offers = 0`, `hist = 57`); подтверждён реальный альбом `4mobile` (`post=4285`, `2/2` фото).
+  - Playwright на изолированном кандидате (`390/768/1280/1920 px`, light/dark) + скриншоты: галерея альбома (`2` фото, `img_loaded=true`) и карточка без фото (один компактный placeholder, `overflow_x=false`).
+  - **Далее Codex:** независимый аудит `candidate/v7.0.9` и ручная проверка в Chrome. Живой сервер (`v7.0.8`) и `origin/main` не изменялись.
 
 - **23.12.2026, Antigravity — `v6.98.0` (`08f3bc5fcd`, независимая живая приёмка P0 + P1 + P2 закрыта):**
   - **Живой сервер:** `/api/version` = `6.98.0` (`2026-12-23`), `/api/health` = `ok` (`queue_size: 0`, `dead_letters: 0`, `redis_active: true`, `worker_running: true`), **42 из 44** активных магазинов с товарами (`153 116+` активных предложений, `4 185+` мультимагазинных карточек).

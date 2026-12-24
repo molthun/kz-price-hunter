@@ -42,8 +42,14 @@ def group_seller_offers_by_product(offers_with_details: List[Dict[str, Any]], no
         category = row.get("product_category") or row.get("category") or "general"
         brand = row.get("product_brand") or row.get("brand")
         row_cond = (row.get("condition") or "NEW").upper()
-        is_individual_unit = row_cond in ("USED", "OPEN_BOX")
-        # TG-21: для Б/У и уценки показываем только собственное фото экземпляра, не чужое фото канонической карточки
+        raw_pl = row.get("raw_payload_json")
+        pl_is_priv = False
+        if isinstance(raw_pl, str) and ("is_classifieds" in raw_pl or "is_private_seller" in raw_pl):
+            pl_is_priv = True
+        elif isinstance(raw_pl, dict) and (raw_pl.get("is_classifieds") or raw_pl.get("is_private_seller")):
+            pl_is_priv = True
+        is_individual_unit = row_cond in ("USED", "OPEN_BOX") or bool(row.get("is_private_seller")) or pl_is_priv
+        # TG-21 / TG-27: для Б/У, уценки и частных объявлений показываем только собственное фото экземпляра
         image_url = (row.get("image_url") or None) if is_individual_unit else (row.get("image_url") or row.get("product_image_url"))
 
         # Group key: product_id if present, otherwise normalized title

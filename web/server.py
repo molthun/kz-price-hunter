@@ -3743,6 +3743,24 @@ async def admin_seller_channel_fetch_now_handler(request):
     return web.json_response(res, status=200 if res.get("ok") else 400)
 
 
+@routes.get("/api/media/telegram/{filename}")
+async def telegram_media_file_handler(request):
+    """TG-27: безопасная выдача локально закешированных фото Telegram (без произвольного URL-прокси)."""
+    filename = request.match_info.get("filename", "")
+    from domain.social_media import TelegramMediaStore
+    path = TelegramMediaStore().resolve_local_file(filename)
+    if path is None:
+        return web.json_response({"ok": False, "error": "Фото не найдено"}, status=404)
+    return web.FileResponse(
+        path,
+        headers={
+            "Content-Type": "image/jpeg",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "public, max-age=604800, immutable",
+        },
+    )
+
+
 @routes.post("/api/v2/admin/telegram/check")
 @require_admin
 async def admin_telegram_check_handler(request):
@@ -3771,9 +3789,13 @@ async def admin_telegram_preview_handler(request):
     text = str((body or {}).get("text") or (body or {}).get("caption") or "").strip()
     handle = str((body or {}).get("handle") or "").strip()
     city = str((body or {}).get("city") or "Все").strip() or "Все"
+    source_mode = str((body or {}).get("source_mode") or "store").strip().lower()
     use_ai = bool((body or {}).get("use_ai", False))
     loaded_from_channel = False
     chosen_links = None
+    chosen_media_count = 0
+    chosen_post_id = ""
+    chosen_post_url = ""
 
     if not text and handle:
         from domain.social_connector import TelegramChannelConnector
@@ -3806,6 +3828,9 @@ async def admin_telegram_preview_handler(request):
             )
         text = (chosen.text or "").strip()
         chosen_links = chosen.inline_post_links or None
+        chosen_media_count = len(chosen.media_urls or [])
+        chosen_post_id = str(chosen.post_id or "")
+        chosen_post_url = str(chosen.post_url or "")
         loaded_from_channel = True
 
     if not text:
@@ -3818,6 +3843,61 @@ async def admin_telegram_preview_handler(request):
         compute_post_content_hash,
         parse_with_ai_router_async,
     )
+    if source_mode == "classifieds":
+        from domain.telegram_classifieds_parser import TelegramClassifiedsParser
+        if use_ai:
+            cls_res = await TelegramClassifiedsParser.parse_with_ai_fallback(
+                text,
+                post_id=chosen_post_id,
+                channel_handle=handle.lstrip("@"),
+                channel_post_url=chosen_post_url,
+            )
+        else:
+            cls_res = await asyncio.to_thread(
+                TelegramClassifiedsParser.parse,
+                text,
+                post_id=chosen_post_id,
+                channel_handle=handle.lstrip("@"),
+                channel_post_url=chosen_post_url,
+            )
+        rejected_list = []
+        if cls_res.rejection is not None:
+            rejected_list.append({
+                "post_id": cls_res.rejection.post_id,
+                "reason": cls_res.rejection.reason,
+                "title": cls_res.rejection.title_preview,
+                "original_url": cls_res.rejection.original_url,
+            })
+        payload = {
+            "ok": True,
+            "source_mode": "classifieds",
+            "count": len(cls_res.items),
+            "content_hash": compute_post_content_hash(text),
+            "source": "ai" if any(it.ai_assisted for it in cls_res.items) else "deterministic",
+            "ai_used": any(it.ai_assisted for it in cls_res.items),
+            "media_count": chosen_media_count,
+            "original_url": cls_res.original_url,
+            "topic": cls_res.topic,
+            "rejected_count": len(rejected_list),
+            "rejected": rejected_list,
+            "items": [
+                {
+                    "title": it.title,
+                    "price": it.price,
+                    "city": it.city,
+                    "condition": it.condition,
+                    "unit": it.unit,
+                    "quantity": it.quantity,
+                    "is_bundle": it.is_bundle,
+                    "needs_moderation": it.needs_moderation,
+                    "moderation_reason": it.moderation_reason,
+                }
+                for it in cls_res.items
+            ],
+        }
+        if loaded_from_channel:
+            payload["raw_text"] = text
+        return web.json_response(payload)
     if use_ai:
         res = await parse_with_ai_router_async(text, default_city=city, allow_ai=True)
         items = res["items"]
@@ -3929,11 +4009,14 @@ async def admin_telegram_sources_handler(request):
         return {"sources": enriched, "sellers": sellers}
 
     data = await asyncio.to_thread(_with_db, _list)
+    from domain.social_media import TelegramMediaStore
+    media_cache = await asyncio.to_thread(TelegramMediaStore().cache_stats)
     return web.json_response({
         "ok": True,
         "default_interval_hours": 6,
         "sources": data["sources"],
         "sellers": data["sellers"],
+        "media_cache": media_cache,
     })
 
 
@@ -3948,7 +4031,11 @@ async def admin_telegram_source_add_handler(request):
     raw_handle = str((body or {}).get("handle") or "").strip()
     seller_id = str((body or {}).get("seller_id") or "").strip()
     city = str((body or {}).get("city") or "").strip()
-    enabled = bool((body or {}).get("enabled", True))
+    source_mode = str((body or {}).get("source_mode") or "store").strip().lower()
+    if source_mode not in ("store", "classifieds"):
+        source_mode = "store"
+    max_pages = max(1, min(int((body or {}).get("max_pages") or (3 if source_mode == "classifieds" else 1)), 5))
+    enabled = bool((body or {}).get("enabled", False if source_mode == "classifieds" else True))
 
     from domain.social_connector import SocialPlatform, normalize_handle
     try:
@@ -3998,8 +4085,11 @@ async def admin_telegram_source_add_handler(request):
             handle=handle,
             seller_id=seller_id,
             channel_id=channel_id,
-            city=city,
+            city="" if source_mode == "classifieds" else city,
             enabled=enabled,
+            source_mode=source_mode,
+            per_post_city=(source_mode == "classifieds"),
+            max_pages=max_pages,
         )
         return src.to_dict(), None
 

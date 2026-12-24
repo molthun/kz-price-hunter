@@ -36,14 +36,27 @@ def context(conn,ident):
     offer=next((o for o in data['offers'] if o['id']==ident),None)
     if not offer:return None
     offer=dict(offer)
-    # TG-21: индивидуальный экземпляр Б/У / уценки никогда не подставляет чужое фото из канонической карточки
-    if str(offer.get('condition') or '').upper() in ('USED','OPEN_BOX'):
-        offer['image_url']=source['image_url'] or None
     offer_attrs={}
+    offer_gallery=[]
+    is_priv_classifieds=bool(offer.get('is_private_seller'))
     raw_json=source.get('raw_payload_json')
     if raw_json:
         try:
             payload=json.loads(raw_json) if isinstance(raw_json,str) else (raw_json if isinstance(raw_json,dict) else {})
+            if isinstance(payload,dict):
+                if payload.get('is_classifieds') or payload.get('is_private_seller'):
+                    is_priv_classifieds=True
+                    offer['is_private_seller']=True
+                if payload.get('topic'):offer_attrs['Раздел']=str(payload['topic'])
+                if payload.get('warranty_note'):offer_attrs['Гарантия']=str(payload['warranty_note'])
+                if payload.get('defect_note'):offer_attrs['Особенности']=str(payload['defect_note'])
+                if payload.get('condition_confirmed') is False:
+                    offer_attrs['Состояние']='Не указано автором'
+                media_list=payload.get('media')
+                if isinstance(media_list,list):
+                    for m in media_list:
+                        if isinstance(m,dict) and m.get('url'):
+                            offer_gallery.append(str(m['url']))
             variant=payload.get('variant') if isinstance(payload,dict) else None
             if isinstance(variant,dict):
                 if variant.get('battery_pct'):offer_attrs['АКБ']=str(variant['battery_pct'])
@@ -52,7 +65,12 @@ def context(conn,ident):
                 if variant.get('sim'):offer_attrs['SIM-карта']=str(variant['sim'])
         except Exception:
             pass
-    product=dict(data['product']);product.update(title=source['source_title'],image_url=source['image_url'] or '',description='',attributes=offer_attrs)
+    # TG-21 / TG-27: индивидуальный экземпляр (Б/У, уценка, частное объявление) никогда не подставляет чужое фото из канонической карточки
+    if str(offer.get('condition') or '').upper() in ('USED','OPEN_BOX') or is_priv_classifieds:
+        offer['image_url']=source['image_url'] or (offer_gallery[0] if offer_gallery else None)
+    if offer_gallery:
+        offer['gallery_images']=offer_gallery
+    product=dict(data['product']);product.update(title=source['source_title'],image_url=source['image_url'] or (offer_gallery[0] if offer_gallery else ''),description='',attributes=offer_attrs)
     data.update(product=product,offers=[offer],selected_offer=offer,options=[],sellers_count=1,offers_count=1,
                 source_signature=signature(source),min_price=offer['price'] if offer['is_purchasable'] else None,
                 max_price=offer['price'] if offer['is_purchasable'] else None,
@@ -137,8 +155,23 @@ async def evidence(get_conn,ident):
     if key in _inflight:return await asyncio.shield(_inflight[key])
     future=asyncio.get_running_loop().create_future();_inflight[key]=future
     result=dict(status='unavailable',facts=[],images=[],description='',summary='',sources=[],offer_id=ident,source_signature=sig)
-    own_image=safe_url(source['image_url'])
-    if own_image:result['images']=[own_image]
+    # TG-27: локальная галерея фото конкретного предложения (включая альбомы Telegram)
+    raw_json=source.get('raw_payload_json')
+    if raw_json:
+        try:
+            pl=json.loads(raw_json) if isinstance(raw_json,str) else (raw_json if isinstance(raw_json,dict) else {})
+            for m in (pl.get('media') or []) if isinstance(pl,dict) else []:
+                u=str(m.get('url') or '').strip() if isinstance(m,dict) else ''
+                if u.startswith('/api/media/telegram/') and u not in result['images']:
+                    result['images'].append(u)
+        except Exception:
+            pass
+    own_raw=str(source['image_url'] or '').strip()
+    if own_raw.startswith('/api/media/telegram/') and own_raw not in result['images']:
+        result['images'].insert(0,own_raw)
+    else:
+        own_image=safe_url(source['image_url'])
+        if own_image and own_image not in result['images']:result['images'].insert(0,own_image)
     own_url=safe_url(source['url'])
     if own_url:result['sources']=[dict(url=own_url,name=source['seller_name'])]
     try:

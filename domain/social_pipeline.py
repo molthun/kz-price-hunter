@@ -265,13 +265,23 @@ class SocialOfferPipeline:
         clean = " ".join(raw_title.lower().split())
         return f"k2:social:{hashlib.sha256(clean.encode('utf-8')).hexdigest()[:12]}"
 
-    def _product_for(self, raw_title: str, basis: Optional[Dict[str, Any]]) -> Tuple[CanonicalProduct, List[str], str]:
+    def _product_for(
+        self,
+        raw_title: str,
+        basis: Optional[Dict[str, Any]],
+        *,
+        is_bundle: bool = False,
+    ) -> Tuple[CanonicalProduct, List[str], str]:
         """Товар, название-основание идентичности и применённая фасовка."""
         clean_title = self.PROMO_NOISE_RE.sub(" ", raw_title)
         clean_title = " ".join(clean_title.split()).strip(" -—:•|,!")[:MAX_SOCIAL_TITLE]
         raw_title = raw_title[:MAX_SOCIAL_TITLE]
-        canonical_key = self._resolve_canonical_key(clean_title, raw_title)
         title = clean_title or raw_title
+        if is_bundle:
+            # TG-25: комплект ПК не склеивается с отдельным процессором или видеокартой
+            canonical_key = f"bundle:{hashlib.sha256(' '.join(title.lower().split()).encode('utf-8')).hexdigest()[:14]}"
+        else:
+            canonical_key = self._resolve_canonical_key(clean_title, raw_title)
         pack = ""
         if basis and (not basis["from_size"] or canonical_key.startswith(("k2:social:", "nokey:"))):
             pack = basis["pack"]
@@ -600,6 +610,8 @@ class SocialOfferPipeline:
         meta = observation.raw_metadata or {}
         if str(meta.get("platform") or "").lower() != "telegram":
             return False
+        if str(meta.get("source_mode") or "store").strip().lower() == "classifieds":
+            return False
         if not bool(meta.get("source_full_summary_enabled")):
             return False
         if len(present_instance_ids) < cls.FULL_SUMMARY_MIN_LINKED_ITEMS:
@@ -691,7 +703,12 @@ class SocialOfferPipeline:
         platform = str(meta.get("platform") or "").lower()
         post_id = str(observation.post_id or "")
         post_time = self._post_time(observation)
-        product, titles, pack = self._product_for(cand.raw_title, basis)
+        extra_meta = dict(getattr(cand, "extra_meta", None) or {})
+        product, titles, pack = self._product_for(
+            cand.raw_title,
+            basis,
+            is_bundle=bool(extra_meta.get("is_bundle")),
+        )
         city, condition = cand.city, cand.condition
         variant_id = self._candidate_variant_id(cand)
         cand_instance_id = str(getattr(cand, "instance_id", None) or "").strip()
@@ -710,6 +727,22 @@ class SocialOfferPipeline:
             matches = self._find_offers_by_instance_or_post(channel_id, linked_pid)
             if matches:
                 existing = matches[0]
+                external_sku = existing.external_sku or external_sku
+        # TG-26: для барахолки (cls:<ns>:<orig_post_id>:<item_key>) перепубликация или правка по той же
+        # достоверной ссылке оригинала обновляет тот же offer.id и external_sku, сохраняя историю цен.
+        if not existing and cand_instance_id.startswith("cls:") and variant_id:
+            row = self.offers.fetchone(
+                """
+                SELECT * FROM offers
+                WHERE channel_id = ?
+                  AND LOWER(COALESCE(json_extract(raw_payload_json, '$.variant_key'), '')) = ?
+                ORDER BY updated_at DESC
+                LIMIT 1
+                """,
+                (channel_id, variant_id.lower()),
+            )
+            if row:
+                existing = Offer.from_row(row)
                 external_sku = existing.external_sku or external_sku
 
         # TG-07: неоднозначная идентификация Б/У экземпляра в сводке без ссылки на исходный пост -> модерация.
@@ -790,9 +823,18 @@ class SocialOfferPipeline:
                     key=lambda v: _parse_iso_utc(v) or _EPOCH,
                 )
 
+        extra_meta = dict(getattr(cand, "extra_meta", None) or {})
+        is_classifieds = (
+            str(meta.get("source_mode") or "store").strip().lower() == "classifieds"
+            or bool(extra_meta.get("is_classifieds"))
+        )
         handle = str(meta.get("handle") or "").strip().lstrip("@")
         url = ""
-        if cand_instance_id.startswith("post:") and handle and platform == "telegram":
+        if is_classifieds and extra_meta.get("original_post_url"):
+            url = str(extra_meta["original_post_url"]).strip()
+        elif is_classifieds and meta.get("original_url"):
+            url = str(meta["original_url"]).strip()
+        elif cand_instance_id.startswith("post:") and handle and platform == "telegram":
             # TG-07: ссылка на конкретный экземпляр ведёт на его исходное объявление (напр. /4273)
             url = f"https://t.me/{handle}/{cand_instance_id.split(':', 1)[1]}"
         if not url:
@@ -808,6 +850,26 @@ class SocialOfferPipeline:
         if later_sold:
             payload["sold_at"] = later_sold["sold_at"]
             payload["sold_by_post_id"] = later_sold["sold_by_post_id"]
+        if is_classifieds:
+            payload["is_classifieds"] = True
+            payload["is_private_seller"] = True
+            if extra_meta.get("original_post_url"):
+                payload["original_post_url"] = extra_meta["original_post_url"]
+            if extra_meta.get("channel_post_url") or meta.get("post_url"):
+                payload["channel_post_url"] = extra_meta.get("channel_post_url") or meta.get("post_url")
+            if extra_meta.get("topic"):
+                payload["topic"] = extra_meta["topic"]
+            if extra_meta.get("warranty_note"):
+                payload["warranty_note"] = extra_meta["warranty_note"]
+            if extra_meta.get("defect_note"):
+                payload["defect_note"] = extra_meta["defect_note"]
+            if extra_meta.get("is_bundle"):
+                payload["is_bundle"] = True
+            if "condition_confirmed" in extra_meta:
+                payload["condition_confirmed"] = bool(extra_meta["condition_confirmed"])
+            if extra_meta.get("needs_moderation"):
+                payload["needs_moderation"] = True
+                payload["moderation_reason"] = str(extra_meta.get("moderation_reason") or "")
         if variant_id:
             payload["variant_key"] = variant_id
             payload["variant_title"] = cand.raw_title
@@ -828,21 +890,43 @@ class SocialOfferPipeline:
             merged_variant = {**prev_variant, **new_variant}
             if merged_variant:
                 payload["variant"] = merged_variant
+
+        # TG-27: привязка локальных фото строго к одиночному экземпляру.
+        # Для многострочных прайсов/сводок общая иллюстрация не назначается каждому товару;
+        # существующие фото одиночного поста (напр. 4mobile) сохраняются при последующих сводках без фото.
+        cached_media = meta.get("cached_media")
+        offer_media: List[Dict[str, Any]] = []
+        if not is_multiline_summary and isinstance(cached_media, list) and cached_media:
+            offer_media = [m for m in cached_media if isinstance(m, dict) and m.get("url")]
+        elif existing is not None:
+            prev_media = (existing.raw_payload or {}).get("media")
+            if isinstance(prev_media, list) and prev_media:
+                offer_media = list(prev_media)
+
+        offer_image_url: Optional[str] = None
+        if offer_media:
+            payload["media"] = offer_media
+            offer_image_url = str(offer_media[0].get("url") or "") or None
+        elif existing is not None and existing.image_url:
+            offer_image_url = existing.image_url
+
         # TG-03 / TG-06: если позиция помечена как «ПРОДАНО» (OUT_OF_STOCK), деактивируем предложение в каталоге,
         # сохраняя запись и историю цен.
         is_sold_out = (availability == Availability.OUT_OF_STOCK)
         offer = Offer(
             id=existing.id if existing else f"off_soc_{uuid.uuid4().hex[:12]}",
-            product_id=existing.product_id if (existing and cand_instance_id.startswith("post:")) else product.id,
+            product_id=existing.product_id if (existing and (cand_instance_id.startswith("post:") or cand_instance_id.startswith("cls:"))) else product.id,
             seller_id=seller_id,
             channel_id=channel_id,
             external_sku=external_sku,
             url=url,
+            image_url=offer_image_url,
             price=price,
             old_price=old_price,
             condition=condition,
             availability=availability,
             city=city,
+            warranty=str(extra_meta.get("warranty_note") or "")[:120] or (existing.warranty if existing else None),
             published_at=observation.published_at,
             observed_at=observed_at,
             expires_at=expires_at,

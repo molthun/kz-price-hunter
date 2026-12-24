@@ -466,7 +466,7 @@
           }
         </style>
         <summary class="tg-summary">
-          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.8)</span></span>
+          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.9)</span></span>
           <span id="tgStatusBadge" class="tg-status-pill">Автосбор Telegram активен</span>
         </summary>
         <div class="tg-body">
@@ -474,7 +474,11 @@
             <div class="tg-section-title">1. Подключение и проверка Telegram-канала</div>
             <div class="tg-row">
               <input id="tgHandleInput" class="tg-input tg-input-handle" type="text" placeholder="@handle или https://t.me/channel">
-              <select id="tgSellerSelect" class="tg-select tg-select-seller"><option value="">Выберите магазин…</option></select>
+              <select id="tgModeSelect" class="tg-select" style="flex:0 1 150px;" onchange="onTgModeChangeAdmin()">
+                <option value="store">Магазин</option>
+                <option value="classifieds">Барахолка</option>
+              </select>
+              <select id="tgSellerSelect" class="tg-select tg-select-seller"><option value="">Выберите площадку / магазин…</option></select>
               <input id="tgCityInput" class="tg-input tg-input-city" type="text" value="" placeholder="Город канала">
             </div>
             <div class="tg-row">
@@ -499,7 +503,7 @@
             <div id="tgPreviewTable"></div>
           </div>
           <div class="tg-section">
-            <div class="tg-section-title">3. Подключённые Telegram-источники (автосбор раз в 6 ч)</div>
+            <div class="tg-section-title">3. Подключённые Telegram-источники (автосбор раз в 6 ч) <span id="tgMediaCacheMeta" class="tg-meta" style="font-weight:400; margin-left:6px;"></span></div>
             <div id="tgSourcesList" class="tg-meta">Откройте панель для загрузки…</div>
           </div>
         </div>
@@ -3834,17 +3838,42 @@
     USED: 'Б/У',
     OPEN_BOX: 'Витринный',
     REFURBISHED: 'Восстановленный',
+    UNKNOWN: 'Не указано',
+  };
+  const _TG_CLS_REASONS = {
+    buy_request: 'Запрос #куплю',
+    service_or_subscription: 'Услуга / подписка',
+    exchange_only: 'Только обмен',
+    no_confirmed_price: 'Нет подтверждённой цены',
+    ambiguous_price_range: 'Диапазон без привязки к моделям',
+    installment_or_downpayment: 'Рассрочка / взнос',
+    non_product: 'Не товар',
+  };
+  window.onTgModeChangeAdmin = function() {
+    const mode = document.getElementById('tgModeSelect')?.value || 'store';
+    const cityInp = document.getElementById('tgCityInput');
+    if (cityInp) {
+      cityInp.disabled = (mode === 'classifieds');
+      cityInp.placeholder = (mode === 'classifieds') ? 'Из объявления' : 'Город канала';
+      if (mode === 'classifieds') cityInp.value = '';
+    }
   };
   window.loadTelegramSourcesAdmin = async function() {
     const listEl = document.getElementById('tgSourcesList');
     const badgeEl = document.getElementById('tgStatusBadge');
     const sellerSel = document.getElementById('tgSellerSelect');
+    const mediaEl = document.getElementById('tgMediaCacheMeta');
     if (!listEl) return;
     try {
       const res = await fetch('/api/v2/admin/telegram/sources');
       const data = await res.json();
       if (!data.ok) { listEl.textContent = data.error || 'Ошибка загрузки'; return; }
       const items = data.sources || [];
+      if (mediaEl && data.media_cache) {
+        const mb = ((data.media_cache.total_bytes || 0) / (1024 * 1024)).toFixed(1);
+        const maxMb = ((data.media_cache.budget_bytes || 0) / (1024 * 1024)).toFixed(0);
+        mediaEl.textContent = `· Кеш фото: ${data.media_cache.unique_hashes || 0} шт. (${mb}/${maxMb} МБ)`;
+      }
       if (sellerSel && data.sellers && sellerSel.options.length <= 1) {
         data.sellers.forEach(s => {
           const opt = document.createElement('option');
@@ -3900,10 +3929,11 @@
             <div style="display:flex; align-items:center; flex-wrap:wrap; gap:5px;">
               <strong>@${_tgEsc(s.handle)}</strong>
               <span style="opacity:.8;">· ${_tgEsc(s.seller_name || '—')}</span>
-              <span class="tg-chip">${_tgEsc(s.city || 'Все города')}</span>
+              <span class="tg-chip ${s.source_mode === 'classifieds' ? 'is-ai' : ''}">${s.source_mode === 'classifieds' ? 'Барахолка' : 'Магазин'}</span>
+              <span class="tg-chip">${_tgEsc(s.source_mode === 'classifieds' ? 'Из объявления' : (s.city || 'Все города'))}</span>
               <span class="tg-chip ${connCls}">${connLabel}</span>
               <span class="tg-chip ${stateCls}">${stateLabel}</span>
-              <span class="tg-chip ${s.full_summary_enabled ? 'is-bat' : 'is-off'}">${s.full_summary_enabled ? 'Полная сводка: вкл' : 'Полная сводка: выкл'}</span>
+              ${s.source_mode === 'classifieds' ? '' : `<span class="tg-chip ${s.full_summary_enabled ? 'is-bat' : 'is-off'}">${s.full_summary_enabled ? 'Полная сводка: вкл' : 'Полная сводка: выкл'}</span>`}
               ${uncCount > 0 ? `<span class="tg-chip is-wait">Уточнить наличие: ${uncCount}</span>` : ''}
             </div>
             <div class="tg-meta" style="margin-top:4px;">
@@ -3913,7 +3943,7 @@
             ${uncHtml}
           </div>
           <div class="tg-source-actions">
-            <button type="button" class="btn-secondary" onclick="toggleTelegramFullSummary('${_tgEsc(s.id)}', ${s.full_summary_enabled ? 'false' : 'true'})">${s.full_summary_enabled ? 'Выключить сводку' : 'Включить сводку'}</button>
+            ${s.source_mode === 'classifieds' ? '' : `<button type="button" class="btn-secondary" onclick="toggleTelegramFullSummary('${_tgEsc(s.id)}', ${s.full_summary_enabled ? 'false' : 'true'})">${s.full_summary_enabled ? 'Выключить сводку' : 'Включить сводку'}</button>`}
             <button type="button" class="btn-secondary" onclick="runTelegramSourceFetch('${_tgEsc(s.id)}')">Собрать</button>
             <button type="button" class="btn-secondary" onclick="toggleTelegramSource('${_tgEsc(s.id)}', ${s.enabled ? 'false' : 'true'})">${s.enabled ? 'Отключить' : 'Включить'}</button>
           </div>
@@ -3940,23 +3970,26 @@
   };
   window.addTelegramSourceAdmin = async function() {
     const inp = document.getElementById('tgHandleInput');
+    const modeSel = document.getElementById('tgModeSelect');
     const sel = document.getElementById('tgSellerSelect');
     const city = document.getElementById('tgCityInput');
     const out = document.getElementById('tgCheckResult');
     if (!inp || !out) return;
+    const mode = modeSel ? modeSel.value : 'store';
     out.textContent = 'Сохраняем источник…';
     try {
       const res = await fetch('/api/v2/admin/telegram/sources', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           handle: inp.value.trim(),
+          source_mode: mode,
           seller_id: sel ? sel.value : '',
-          city: city ? city.value.trim() : '',
-          enabled: true,
+          city: (mode === 'classifieds') ? '' : (city ? city.value.trim() : ''),
+          enabled: mode !== 'classifieds',
         }),
       });
       const d = await res.json();
-      out.textContent = d.ok ? `Канал @${d.source.handle} подключён (${d.source.city || 'Все города'}).` : `Ошибка: ${d.error || 'не удалось сохранить'}`;
+      out.textContent = d.ok ? `Канал @${d.source.handle} подключён (${d.source.source_mode === 'classifieds' ? 'Барахолка · Из объявления · выключен по умолчанию' : (d.source.city || 'Все города')}).` : `Ошибка: ${d.error || 'не удалось сохранить'}`;
       if (d.ok) window.loadTelegramSourcesAdmin();
     } catch (e) { out.textContent = 'Ошибка сети'; }
   };
@@ -3975,9 +4008,11 @@
         meta.textContent = 'Укажите @handle или ссылку на Telegram-канал в поле выше.';
         return;
       }
+      const modeSel = document.getElementById('tgModeSelect');
       const payload = {
         text: fromChannel ? '' : txt.value,
         handle: fromChannel ? channelHandle : '',
+        source_mode: modeSel ? modeSel.value : 'store',
         city: (city && city.value.trim()) || 'Все',
         use_ai: Boolean(useAi && useAi.checked),
       };
@@ -3993,8 +4028,9 @@
       else if (d.ai_used) srcLabel = `ИИ (${d.model || d.provider || 'локальная модель'})`;
       else if (d.source === 'ai_unavailable') srcLabel = 'Правила (ИИ недоступен)';
       const timeLabel = d.latency_ms ? ` · ${d.latency_ms >= 1000 ? (d.latency_ms / 1000).toFixed(1) + ' с' : Math.round(d.latency_ms) + ' мс'}` : '';
-      const rejLabel = d.rejected_count ? ` · На модерацию: ${d.rejected_count}` : '';
-      meta.textContent = `Найдено позиций: ${d.count} · ${srcLabel}${timeLabel}${rejLabel}`;
+      const mediaLabel = d.media_count ? ` · фото: ${d.media_count}` : '';
+      const rejLabel = d.rejected_count ? ` · Отклонено / модерация: ${d.rejected_count}` : '';
+      meta.textContent = `Найдено позиций: ${d.count} · ${srcLabel}${mediaLabel}${timeLabel}${rejLabel}`;
       const okHtml = (d.items && d.items.length)
         ? `<div class="tg-result-list">${d.items.map(it => {
             const isSold = String(it.availability || '').toLowerCase() === 'out_of_stock';
@@ -4025,8 +4061,8 @@
         ? `<div class="tg-rejected-box">
             <div style="font-weight:700;">На модерацию (${d.rejected.length}):</div>
             ${d.rejected.map(r => {
-              const reasonText = _TG_REJECT_REASONS[r.reason] || r.reason || 'Требуется проверка';
-              const rTitle = (r.raw && r.raw.title) || 'Без названия';
+              const reasonText = _TG_CLS_REASONS[r.reason] || _TG_REJECT_REASONS[r.reason] || r.reason || 'Требуется проверка';
+              const rTitle = r.title || (r.raw && r.raw.title) || 'Без названия';
               const rPrice = (r.raw && r.raw.price != null) ? `${Number(r.raw.price).toLocaleString('ru-RU')} ₸` : '—';
               return `<div>• <strong>${_tgEsc(rTitle)}</strong> (${_tgEsc(rPrice)}) — ${_tgEsc(reasonText)}</div>`;
             }).join('')}

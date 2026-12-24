@@ -66,6 +66,11 @@ class FetchedPost:
     reply_to_post_id: Optional[str] = None
     reply_to_text: str = ""
     inline_post_links: Dict[int, str] = field(default_factory=dict)
+    original_url: Optional[str] = None
+    original_namespace: str = ""
+    original_post_id: Optional[str] = None
+    topic: str = ""
+    body_text: str = ""
 
 
 @dataclass
@@ -80,6 +85,9 @@ class SocialSource:
     channel_id: str = ""
     city: str = ""
     full_summary_enabled: bool = False
+    source_mode: str = "store"
+    per_post_city: bool = False
+    max_pages: int = 1
     enabled: bool = True
     last_fetch_at: Optional[str] = None
     last_status: str = "PENDING"
@@ -96,7 +104,10 @@ class SocialSource:
             "seller_id": self.seller_id,
             "channel_id": self.channel_id,
             "city": self.city,
-            "full_summary_enabled": bool(self.full_summary_enabled),
+            "full_summary_enabled": bool(self.full_summary_enabled) if self.source_mode != "classifieds" else False,
+            "source_mode": self.source_mode or "store",
+            "per_post_city": bool(self.per_post_city or self.source_mode == "classifieds"),
+            "max_pages": max(1, min(int(self.max_pages or 1), 5)),
             "enabled": self.enabled,
             "last_fetch_at": self.last_fetch_at,
             "last_status": self.last_status,
@@ -108,6 +119,9 @@ class SocialSource:
     @classmethod
     def from_row(cls, row: Any) -> "SocialSource":
         row_get = row.get if hasattr(row, "get") else (lambda k, d=None: row[k] if k in row.keys() else d)
+        mode = str(row_get("source_mode") or "store").strip().lower()
+        if mode not in ("store", "classifieds"):
+            mode = "store"
         return cls(
             id=row["id"],
             platform=row["platform"],
@@ -116,7 +130,10 @@ class SocialSource:
             seller_id=row_get("seller_id") or "",
             channel_id=row_get("channel_id") or "",
             city=row_get("city") or "",
-            full_summary_enabled=bool(row_get("full_summary_enabled", 0)),
+            full_summary_enabled=False if mode == "classifieds" else bool(row_get("full_summary_enabled", 0)),
+            source_mode=mode,
+            per_post_city=bool(row_get("per_post_city", 0)) or mode == "classifieds",
+            max_pages=max(1, min(int(row_get("max_pages") or 1), 5)),
             enabled=bool(row_get("enabled", 1)),
             last_fetch_at=row_get("last_fetch_at"),
             last_status=row_get("last_status") or "PENDING",
@@ -223,8 +240,11 @@ class TelegramChannelConnector:
             return requests.get(url, **kwargs)
         return self._http_get(url, **kwargs)
 
-    def fetch(self, handle: str, before: Optional[int] = None) -> List[FetchedPost]:
-        handle = normalize_handle(self.platform, handle)
+    MAX_TELEGRAM_PAGES = 5
+    MAX_HTML_BYTES = 5 * 1024 * 1024
+    MAX_MEDIA_PER_POST = 10
+
+    def _fetch_page_html(self, handle: str, before: Optional[int] = None) -> str:
         response = self._get(telegram_url(handle, before), headers=DEFAULT_HEADERS, timeout=20)
         status = _response_status(response)
         if status == 429:
@@ -233,7 +253,59 @@ class TelegramChannelConnector:
             raise ConnectorUnavailable(f"Telegram: канал недоступен (HTTP {status})")
         if status >= 400:
             raise ConnectorUnavailable(f"Telegram: ошибка источника (HTTP {status})")
-        return self.parse_posts(_response_text(response), handle)
+        html = _response_text(response)
+        if len(html.encode("utf-8", "ignore")) > self.MAX_HTML_BYTES:
+            raise ConnectorUnavailable("Telegram: превышен допустимый размер страницы")
+        return html
+
+    @staticmethod
+    def _extract_prev_before(html: str, page_posts: List[FetchedPost]) -> Optional[int]:
+        """TG-22: извлекает курсор ?before= для предыдущей страницы публичной ленты."""
+        soup = make_soup(html or "")
+        prev_el = soup.select_one("link[rel='prev'], a.tme_messages_more[href*='before=']")
+        if prev_el is not None:
+            href = prev_el.get("href") or ""
+            m = re.search(r"[?&]before=(\d+)", href)
+            if m:
+                return int(m.group(1))
+        return None
+
+    def fetch(
+        self,
+        handle: str,
+        before: Optional[int] = None,
+        *,
+        max_pages: int = 1,
+        page_delay: float = 0.35,
+    ) -> List[FetchedPost]:
+        import time as _time
+
+        handle = normalize_handle(self.platform, handle)
+        pages_limit = max(1, min(int(max_pages or 1), self.MAX_TELEGRAM_PAGES))
+        cursor = before
+        collected: List[FetchedPost] = []
+        seen_ids = set()
+
+        for page_idx in range(pages_limit):
+            if page_idx > 0 and page_delay > 0:
+                _time.sleep(min(float(page_delay), 2.0))
+            html = self._fetch_page_html(handle, cursor)
+            page_posts = self.parse_posts(html, handle)
+            new_on_page = 0
+            for post in page_posts:
+                if post.post_id in seen_ids:
+                    continue
+                seen_ids.add(post.post_id)
+                collected.append(post)
+                new_on_page += 1
+            if pages_limit <= 1 or new_on_page == 0:
+                break
+            next_before = self._extract_prev_before(html, page_posts)
+            if next_before is None or (cursor is not None and next_before >= int(cursor)):
+                break
+            cursor = next_before
+
+        return collected
 
     @staticmethod
     def _extract_channel_post_id(href: str, handle: str) -> Optional[str]:
@@ -304,19 +376,36 @@ class TelegramChannelConnector:
             inline_post_links = self._extract_inline_post_links(text_node, handle)
 
             media_urls: List[str] = []
+            seen_media = set()
             for photo in node.select(".tgme_widget_message_photo_wrap"):
-                if photo.find_parent(class_="tgme_widget_message_reply") is not None:
+                if (
+                    photo.find_parent(class_="tgme_widget_message_reply") is not None
+                    or photo.find_parent(class_="tgme_widget_message_link_preview") is not None
+                    or photo.find_parent(class_="tgme_widget_message_user_photo") is not None
+                ):
                     continue
                 match = re.search(r"url\((?:'|\")?(.*?)(?:'|\")?\)", photo.get("style") or "")
                 if match:
-                    media_urls.append(match.group(1).strip())
+                    u = match.group(1).strip()
+                    if u and u not in seen_media and len(media_urls) < self.MAX_MEDIA_PER_POST:
+                        seen_media.add(u)
+                        media_urls.append(u)
             for video in node.select(".tgme_widget_message_video_player video"):
-                if video.find_parent(class_="tgme_widget_message_reply") is not None:
+                if (
+                    video.find_parent(class_="tgme_widget_message_reply") is not None
+                    or video.find_parent(class_="tgme_widget_message_link_preview") is not None
+                ):
                     continue
-                if video.get("src"):
-                    media_urls.append(video["src"])
+                vsrc = (video.get("src") or "").strip()
+                if vsrc and vsrc not in seen_media and len(media_urls) < self.MAX_MEDIA_PER_POST:
+                    seen_media.add(vsrc)
+                    media_urls.append(vsrc)
             if not text and not media_urls:
                 continue  # служебное сообщение (подписка, закрепление, без контента)
+
+            from domain.telegram_classifieds_parser import strip_service_footer
+            body_text, topic, orig_url, orig_ns, orig_pid = strip_service_footer(text, channel_handle=handle)
+
             time_node = node.select_one("time[datetime]")
             seen.add(post_id)
             posts.append(FetchedPost(
@@ -331,6 +420,11 @@ class TelegramChannelConnector:
                 reply_to_post_id=reply_to_post_id,
                 reply_to_text=reply_to_text,
                 inline_post_links=inline_post_links,
+                original_url=orig_url or None,
+                original_namespace=orig_ns,
+                original_post_id=orig_pid or None,
+                topic=topic,
+                body_text=body_text,
             ))
         return posts
 
@@ -564,15 +658,17 @@ def posts_to_observations(
             post.media_urls,
             inline_post_links=post.inline_post_links,
         )
-        # Для постов Instagram с известной датой публикации задаём автоматический TTL (7 дней),
-        # чтобы устаревшие прайсы не висели вечно (IG-04).
+        # Для постов Instagram (7 дней) и частных объявлений Telegram-барахолок (14 дней)
+        # задаём автоматический TTL от published_at без искусственного продления (IG-04, TG-26).
         expires_at = None
-        if platform == SocialPlatform.INSTAGRAM and post.content_type == ContentType.POST and post.published_at:
+        source_mode = str(getattr(source, "source_mode", "store") or "store").strip().lower()
+        ttl_days = 7 if platform == SocialPlatform.INSTAGRAM else (14 if source_mode == "classifieds" else 0)
+        if ttl_days and post.content_type == ContentType.POST and post.published_at:
             try:
                 pub_dt = datetime.fromisoformat(post.published_at)
                 if pub_dt.tzinfo is None:
                     pub_dt = pub_dt.replace(tzinfo=timezone.utc)
-                expires_at = (pub_dt + timedelta(days=7)).isoformat()
+                expires_at = (pub_dt + timedelta(days=ttl_days)).isoformat()
             except ValueError:
                 expires_at = None
         observations.append(ContentObservation(
@@ -592,9 +688,15 @@ def posts_to_observations(
                 "post_url": post.post_url or (f"https://t.me/{handle}/{post.post_id}"
                                               if platform == SocialPlatform.TELEGRAM else ""),
                 "source_id": source.id,
-                "source_city": (source.city or "").strip(),
-                "source_full_summary_enabled": bool(source.full_summary_enabled),
+                "source_city": "" if source_mode == "classifieds" else (source.city or "").strip(),
+                "source_mode": source_mode,
+                "per_post_city": bool(getattr(source, "per_post_city", False) or source_mode == "classifieds"),
+                "source_full_summary_enabled": False if source_mode == "classifieds" else bool(source.full_summary_enabled),
                 "content_hash": content_hash,
+                **({"original_url": post.original_url} if post.original_url else {}),
+                **({"original_namespace": post.original_namespace} if post.original_namespace else {}),
+                **({"original_post_id": post.original_post_id} if post.original_post_id else {}),
+                **({"topic": post.topic} if post.topic else {}),
                 **({"reply_to_post_id": post.reply_to_post_id} if post.reply_to_post_id else {}),
                 **({"reply_to_text": post.reply_to_text} if post.reply_to_text else {}),
                 **({"inline_post_links": {str(k): v for k, v in post.inline_post_links.items()}}
