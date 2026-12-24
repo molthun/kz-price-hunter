@@ -1898,7 +1898,20 @@
     }
 
     .detail-condition-notice {
-      color: var(--text-main);
+      margin: 8px 0 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(217, 119, 6, 0.42);
+      background: rgba(245, 158, 11, 0.14);
+      color: #92400e;
+      font-size: 0.86rem;
+      line-height: 1.45;
+    }
+
+    [data-theme="dark"] .detail-condition-notice {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.16);
+      color: #fde68a;
     }
 
     .detail-img {
@@ -7151,7 +7164,7 @@
         <div class="detail-main-info">
           <div class="card-badges" id="detailBadges"></div>
           <h2 class="detail-title" id="detailProductTitle">Название товара</h2>
-          <div id="detailConditionNotice" hidden style="margin:8px 0 12px; padding:10px 14px; border-radius:10px; border:1px solid rgba(245,158,11,0.45); background:rgba(245,158,11,0.12); color:#fbbf24; font-size:0.86rem; line-height:1.45;"></div>
+          <div id="detailConditionNotice" class="detail-condition-notice" hidden></div>
 
           <div class="detail-price-box">
             <div>
@@ -14028,7 +14041,9 @@
           ? new Set([String(selected.condition || 'NEW').toUpperCase()])
           : new Set(offers.map(o => String(o.condition || 'NEW').toUpperCase()));
         if (conds.size > 0 && !conds.has('NEW')) {
-          if (conds.has('OPEN_BOX')) {
+          if (!selected && conds.size > 1) {
+            condNoticeEl.innerHTML = '<strong>🔄 Б/У и восстановленные предложения:</strong> состояние и условия отличаются у разных продавцов. Проверяйте карточку выбранного предложения перед покупкой.';
+          } else if (conds.has('OPEN_BOX')) {
             condNoticeEl.innerHTML = '<strong>⚠️ Витринный образец / Уценка:</strong> товар не новый (возможны следы витрины, царапины, вскрытая упаковка или неполная комплектация). Фотографии и причина уценки ниже — только от этого экземпляра.';
           } else if (conds.has('REFURBISHED')) {
             condNoticeEl.innerHTML = '<strong>♻️ Восстановленный товар (Trade-in / Refurbished):</strong> проверен и восстановлен продавцом. Уточняйте состояние и гарантию в описании и на странице магазина.';
@@ -14079,37 +14094,63 @@
       if (prod.brand) badgesHtml += '<span class="badge badge-sellers">Бренд: ' + escapeHtml(prod.brand) + '</span>';
       const detailBarcode = prod.barcode || (prod.attributes && prod.attributes.barcode) || (data.barcodes && data.barcodes[0]);
       if (detailBarcode) badgesHtml += '<span class="badge badge-barcode" style="background:rgba(59,130,246,0.12); color:#2563eb; border:1px solid rgba(59,130,246,0.3); font-weight:600;" title="Штрихкод (EAN/GTIN)">🏷️ ' + escapeHtml(detailBarcode) + '</span>';
-      const promoSrc = (data.best_offer && (data.best_offer.installment_available || data.best_offer.bonus_amount))
-        ? data.best_offer
-        : offers.find(o => o.is_purchasable && (o.installment_available || o.bonus_amount));
+      // TG-20: не переносим рассрочку/бонусы одного продавца на лучшее предложение другого
+      const promoSrc = (primaryOffer && (primaryOffer.installment_available || primaryOffer.bonus_amount))
+        ? primaryOffer
+        : null;
       if (promoSrc) badgesHtml += offerPromoBadgesHtml(promoSrc, true, true);
       document.getElementById('detailBadges').innerHTML = badgesHtml;
 
-      // Attributes
+      // Attributes (TG-20: устраняем дубли характеристик и англоязычные технические ключи)
+      const _ATTR_RU_MAP = {
+        color: 'Цвет',
+        storage: 'Встроенная память',
+        ram: 'Оперативная память',
+        vram: 'Видеопамять',
+        screen_size: 'Диагональ экрана',
+        battery: 'Аккумулятор',
+        sim: 'SIM-карта',
+        cpu: 'Процессор',
+        gpu: 'Видеокарта',
+        os: 'ОС',
+        weight: 'Вес',
+      };
       const attrs = prod.attributes || {};
-      const attrKeys = Object.keys(attrs);
+      const displayAttrs = [];
+      const seenAttrPairs = new Set();
+      Object.keys(attrs).forEach(rawKey => {
+        const val = attrs[rawKey];
+        if (val === null || val === undefined || String(val).trim() === '') return;
+        const lowKey = String(rawKey).trim().toLowerCase();
+        if (lowKey === 'barcode') return;
+        const label = _ATTR_RU_MAP[lowKey] || rawKey;
+        const dedupKey = label.trim().toLowerCase() + '::' + String(val).trim().toLowerCase();
+        if (seenAttrPairs.has(dedupKey)) return;
+        seenAttrPairs.add(dedupKey);
+        displayAttrs.push([label, String(val)]);
+      });
       const specsSection = document.getElementById('detailSpecsSection');
       const specsList = document.getElementById('detailSpecsList');
       const specsBadge = document.getElementById('detailSpecsBadge');
-      if (attrKeys.length > 0) {
-        const topAttrs = attrKeys.slice(0, 6);
-        document.getElementById('detailAttributesList').innerHTML = topAttrs.map(k => `
+      if (displayAttrs.length > 0) {
+        const topAttrs = displayAttrs.slice(0, 6);
+        document.getElementById('detailAttributesList').innerHTML = topAttrs.map(([k, v]) => `
           <div class="attr-item">
             <span class="attr-key">${escapeHtml(k)}</span>
-            <span class="attr-val">${escapeHtml(attrs[k])}</span>
+            <span class="attr-val">${escapeHtml(v)}</span>
           </div>
         `).join('');
-        if (attrKeys.length > 6) {
-          const btnHtml = `<button type="button" class="detail-all-specs-btn" onclick="scrollToSpecs()"><span>Все характеристики (${attrKeys.length})</span> <span>↓</span></button>`;
+        if (displayAttrs.length > 6) {
+          const btnHtml = `<button type="button" class="detail-all-specs-btn" onclick="scrollToSpecs()"><span>Все характеристики (${displayAttrs.length})</span> <span>↓</span></button>`;
           document.getElementById('detailAttributesList').insertAdjacentHTML('beforeend', btnHtml);
           if (specsSection && specsList) {
-            specsList.innerHTML = attrKeys.map(k => `
+            specsList.innerHTML = displayAttrs.map(([k, v]) => `
               <div class="spec-item">
                 <span class="spec-key">${escapeHtml(k)}</span>
-                <span class="spec-val">${escapeHtml(attrs[k])}</span>
+                <span class="spec-val">${escapeHtml(v)}</span>
               </div>
             `).join('');
-            if (specsBadge) specsBadge.textContent = '(' + attrKeys.length + ')';
+            if (specsBadge) specsBadge.textContent = '(' + displayAttrs.length + ')';
             specsSection.hidden = false;
           }
         } else if (specsSection) {
@@ -14181,21 +14222,25 @@
     function updateProductPhoto(){
       const url=productPhotoUrls[productPhotoIndex],dialog=document.getElementById('productPhotoDialog');
       const imgBox=document.querySelector('.detail-img-box');
+      const mainImg=document.getElementById('detailMainImg');
       if(imgBox){
         imgBox.classList.toggle('is-empty', !url);
         let hint=imgBox.querySelector('.detail-no-photo-hint');
         if(!url){
+          if(mainImg) mainImg.hidden=true;
           if(!hint){
             hint=document.createElement('span');
             hint.className='detail-no-photo-hint';
-            hint.textContent='Фото доступно на странице продавца';
+            hint.textContent='📷 Фото доступно на странице продавца';
             imgBox.appendChild(hint);
           }
-        } else if(hint){
-          hint.remove();
+        } else {
+          if(mainImg) mainImg.hidden=false;
+          if(hint) hint.remove();
         }
       }
-      document.getElementById('detailMainImg').src=url||getSvgPlaceholder();document.getElementById('detailPhotoOpen').disabled=!url;
+      if(mainImg) mainImg.src=url||getSvgPlaceholder();
+      document.getElementById('detailPhotoOpen').disabled=!url;
       ['detailPhotoPrev','detailPhotoNext','productPhotoPrev','productPhotoNext'].forEach(id=>document.getElementById(id).hidden=productPhotoUrls.length<2);
       document.getElementById('detailPhotoStatus').textContent=url?(productPhotoIndex+1)+' / '+productPhotoUrls.length+' фото'+(productPhotoUrls.length===1?' · У источника пока одно фото':''):'Фото пока не получены';
       for(const id of ['detailPhotoThumbs','productPhotoThumbs']){
@@ -14572,7 +14617,17 @@
         const canBuy = isPurch && validUrl;
 
         let factsHtml = '';
-        if (off.seller_domain) factsHtml += '<span>🌐 ' + escapeHtml(off.seller_domain) + '</span> ';
+        let displayDomain = off.seller_domain || '';
+        if (String(off.channel_type || '').toLowerCase() === 'telegram' && off.url) {
+          try {
+            const u = new URL(off.url);
+            const seg = (u.pathname || '').split('/').filter(Boolean)[0] || '';
+            displayDomain = u.hostname + (seg ? '/' + seg : '');
+          } catch (e) {
+            displayDomain = 't.me';
+          }
+        }
+        if (displayDomain) factsHtml += '<span>🌐 ' + escapeHtml(displayDomain) + '</span> ';
         if (off.city) {
           factsHtml += '<span>📍 ' + escapeHtml(off.city) + '</span>';
           if (isNationwideDeliveryCity(off.city)) {

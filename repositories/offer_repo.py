@@ -96,25 +96,39 @@ class OfferRepository(BaseRepository):
             now,
         )
         self.execute(sql, params)
-        # TG-16: синхронизируем принадлежность исторических наблюдений при смене product_id
-        self.execute(
-            """
-            UPDATE offer_price_history
-            SET product_id = ?
-            WHERE offer_id = ? AND COALESCE(product_id, '') != ?
-            """,
-            (offer.product_id, offer.id, offer.product_id),
-        )
+        # TG-16 / TG-19: синхронизируем принадлежность исторических наблюдений при смене product_id
+        # (только если таблица offer_price_history уже содержит колонку product_id).
+        if self._history_has_product_id():
+            self.execute(
+                """
+                UPDATE offer_price_history
+                SET product_id = ?
+                WHERE offer_id = ? AND COALESCE(product_id, '') != ?
+                """,
+                (offer.product_id, offer.id, offer.product_id),
+            )
         offer.updated_at = now
         return offer
 
+    def _history_has_product_id(self) -> bool:
+        """TG-19: проверяет наличие колонки product_id в offer_price_history (совместимость с базовой и мигрированной схемами)."""
+        cached = getattr(self, "_hist_has_pid", None)
+        if cached is not None:
+            return cached
+        rows = self.fetchall("PRAGMA table_info(offer_price_history)")
+        cols = {(r["name"] if isinstance(r, dict) else r[1]) for r in rows}
+        self._hist_has_pid = "product_id" in cols
+        return self._hist_has_pid
+
     def rebind_offer_product(self, offer_id: str, new_product_id: str) -> int:
-        """TG-16: атомарно перепривязывает предложение и все его исторические наблюдения к new_product_id,
+        """TG-16 / TG-19: атомарно перепривязывает предложение и все его исторические наблюдения к new_product_id,
         сохраняя offer.id, external_sku и все реальные наблюдения цены."""
         self.execute(
             "UPDATE offers SET product_id = ?, updated_at = ? WHERE id = ?",
             (new_product_id, utc_now_iso(), offer_id),
         )
+        if not self._history_has_product_id():
+            return 0
         cur = self.execute(
             """
             UPDATE offer_price_history
@@ -122,6 +136,24 @@ class OfferRepository(BaseRepository):
             WHERE offer_id = ? AND COALESCE(product_id, '') != ?
             """,
             (new_product_id, offer_id, new_product_id),
+        )
+        return int(cur.rowcount or 0)
+
+    def sync_history_product_ids(self) -> int:
+        """TG-16 / TG-19: идемпотентная синхронизация offer_price_history.product_id с offers.product_id.
+        Не модифицирует уже синхронизированные записи (возвращает 0 при повторном запуске)."""
+        if not self._history_has_product_id():
+            return 0
+        cur = self.execute(
+            """
+            UPDATE offer_price_history
+            SET product_id = (SELECT o.product_id FROM offers o WHERE o.id = offer_price_history.offer_id)
+            WHERE EXISTS (
+                SELECT 1 FROM offers o
+                WHERE o.id = offer_price_history.offer_id
+                  AND COALESCE(offer_price_history.product_id, '') != o.product_id
+            )
+            """
         )
         return int(cur.rowcount or 0)
 
