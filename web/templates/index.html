@@ -2731,7 +2731,7 @@
             const statusBadge = ch.is_purchasable === false ? (
               ch.is_expired ? '<span class="text-[10px] text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded">Истекло</span>' :
               '<span class="text-[10px] text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">Нет в наличии</span>'
-            ) : '';
+            ) : (ch.needs_availability_check ? '<span class="text-[10px] text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded">Уточнить наличие</span>' : '');
             const ageLabel = ch.provenance && ch.provenance.age_label ? `<span class="text-[10px] text-slate-500">${escapeHtml(ch.provenance.age_label)}</span>` : '';
             return `
               <div class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-950/40 border border-slate-800/80 text-xs">
@@ -4990,7 +4990,7 @@
                     ${offCond}
                     ${off.source ? `<span class="text-[9px] text-slate-500 font-mono" title="Источник данных"><i class="fa-solid fa-database text-[8px] mr-0.5 text-slate-600"></i>${escapeHtml(off.source)}</span>` : ''}
                     ${off.observed_at ? `<span class="text-[9px] text-slate-500" title="Наблюдалось: ${escapeHtml(off.observed_at)}"><i class="fa-regular fa-clock text-[8px] mr-0.5 text-slate-600"></i>${formatTrackedTime(off.observed_at)}</span>` : ''}
-                    ${isStale ? '<span class="text-[9px] text-amber-500">⏳ цена может отличаться</span>' : (off.freshness === 'fresh' ? '<span class="text-[9px] text-emerald-400 font-medium">⚡️ свежая</span>' : '')}
+                    ${off.needs_availability_check ? '<span class="text-[10px] font-medium text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded" title="Товар не попал в последнюю полную сводку — уточните наличие у продавца">Уточнить наличие</span>' : (isStale ? '<span class="text-[9px] text-amber-500">⏳ цена может отличаться</span>' : (off.freshness === 'fresh' ? '<span class="text-[9px] text-emerald-400 font-medium">⚡️ свежая</span>' : ''))}
                   </div>
                 </div>
               </div>

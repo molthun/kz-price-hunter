@@ -466,6 +466,16 @@ class SocialOfferPipeline:
         return saved_offers
 
     FULL_SUMMARY_MIN_LINKED_ITEMS = 10
+    _FULL_SUMMARY_HEADER_RE = re.compile(
+        r"(?:б/?у\s+устройств|актуальн\w*\s+(?:прайс|наличи)|полн\w*\s+прайс|прайс[- ]?лист|"
+        r"весь\s+ассортимент|в\s+наличии\s*:|список\s+(?:б/?у|устройств|наличи))",
+        re.IGNORECASE,
+    )
+    _PARTIAL_POST_HEADER_RE = re.compile(
+        r"(?:поступлени[ея]|новинк[аи]|подборк[аи]|скидк[аи]|распродаж[аи]|акци[яи]|"
+        r"топ[- ]?\d+|часть\s+\d+|под\s+заказ|только\s+сегодня|горяч\w+\s+предложени)",
+        re.IGNORECASE,
+    )
 
     @classmethod
     def _is_full_summary_observation(
@@ -473,12 +483,25 @@ class SocialOfferPipeline:
         observation: ContentObservation,
         present_instance_ids: set,
     ) -> bool:
-        """TG-11: определяет полную ежедневную сводку (достаточно привязанных экземпляров),
-        чтобы не применять логику полного прайса к одиночным и частичным публикациям."""
+        """TG-11: определяет полную ежедневную сводку ТОЛЬКО при одновременном соблюдении:
+        1) у источника явно включена настройка full_summary_enabled;
+        2) в заголовке публикации (первые 3 непустые строки) явно подтверждён тип полной сводки
+           и отсутствуют маркеры частичной подборки (поступление/новинки/скидки/подборка);
+        3) достаточно привязанных экземпляров (>= FULL_SUMMARY_MIN_LINKED_ITEMS)."""
         meta = observation.raw_metadata or {}
         if str(meta.get("platform") or "").lower() != "telegram":
             return False
-        return len(present_instance_ids) >= cls.FULL_SUMMARY_MIN_LINKED_ITEMS
+        if not bool(meta.get("source_full_summary_enabled")):
+            return False
+        if len(present_instance_ids) < cls.FULL_SUMMARY_MIN_LINKED_ITEMS:
+            return False
+        head_lines = [ln.strip() for ln in (observation.text or "").splitlines() if ln.strip()][:3]
+        head_text = " ".join(head_lines)
+        if not head_text:
+            return False
+        if cls._PARTIAL_POST_HEADER_RE.search(head_text):
+            return False
+        return bool(cls._FULL_SUMMARY_HEADER_RE.search(head_text))
 
     def _reconcile_summary_availability(
         self,

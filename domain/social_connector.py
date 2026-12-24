@@ -79,6 +79,7 @@ class SocialSource:
     seller_id: str = ""
     channel_id: str = ""
     city: str = ""
+    full_summary_enabled: bool = False
     enabled: bool = True
     last_fetch_at: Optional[str] = None
     last_status: str = "PENDING"
@@ -95,6 +96,7 @@ class SocialSource:
             "seller_id": self.seller_id,
             "channel_id": self.channel_id,
             "city": self.city,
+            "full_summary_enabled": bool(self.full_summary_enabled),
             "enabled": self.enabled,
             "last_fetch_at": self.last_fetch_at,
             "last_status": self.last_status,
@@ -114,6 +116,7 @@ class SocialSource:
             seller_id=row_get("seller_id") or "",
             channel_id=row_get("channel_id") or "",
             city=row_get("city") or "",
+            full_summary_enabled=bool(row_get("full_summary_enabled", 0)),
             enabled=bool(row_get("enabled", 1)),
             last_fetch_at=row_get("last_fetch_at"),
             last_status=row_get("last_status") or "PENDING",
@@ -590,6 +593,7 @@ def posts_to_observations(
                                               if platform == SocialPlatform.TELEGRAM else ""),
                 "source_id": source.id,
                 "source_city": (source.city or "").strip(),
+                "source_full_summary_enabled": bool(source.full_summary_enabled),
                 "content_hash": content_hash,
                 **({"reply_to_post_id": post.reply_to_post_id} if post.reply_to_post_id else {}),
                 **({"reply_to_text": post.reply_to_text} if post.reply_to_text else {}),

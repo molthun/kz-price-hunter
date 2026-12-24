@@ -100,9 +100,29 @@ class AggregatedOffer:
     options: Optional[Dict[str, str]] = None
     gift: Optional[str] = None  # что дарят; пустая строка, если магазин не уточнил
     available_sizes: List[str] = field(default_factory=list)
+    needs_availability_check: bool = False
+    availability_label: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
+
+
+def offer_availability_check(row: Dict[str, Any]) -> Dict[str, Any]:
+    """TG-11: определяет, требует ли предложение уточнения наличия (пропущено в полных сводках,
+    но не подтверждено как проданное). Покупателю показывается «Уточнить наличие»."""
+    payload = row.get("raw_payload_json") or "{}"
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except Exception:
+            payload = {}
+    if not isinstance(payload, dict):
+        return {"needs_availability_check": False, "availability_label": ""}
+    status = str(payload.get("availability_check_status") or "").strip().lower()
+    needs = bool(payload.get("needs_availability_check")) or status in ("unconfirmed", "needs_verification")
+    if needs and str(row.get("availability") or "").lower() != "out_of_stock":
+        return {"needs_availability_check": True, "availability_label": "Уточнить наличие"}
+    return {"needs_availability_check": False, "availability_label": ""}
 
 
 def offer_available_sizes(row: Dict[str, Any]) -> List[str]:
@@ -278,6 +298,8 @@ class ProductSearchResult:
     filterable_attributes: Dict[str, str] = field(default_factory=dict)
     # v6.50.0: подтверждённые размеры в наличии (обувь, рост, одежда) с учётом фильтров выдачи
     available_sizes: List[str] = field(default_factory=list)
+    needs_availability_check: bool = False
+    availability_label: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         res = asdict(self)
@@ -551,6 +573,7 @@ class SearchCore:
                         **offer_promo_terms(od),
                         **offer_delivery_terms(od),
                         **offer_price_basis(od),
+                        **offer_availability_check(od),
                         available_sizes=offer_available_sizes(od),
                     )
                     aggregated_offers.append(agg_off)

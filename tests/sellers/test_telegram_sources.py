@@ -602,16 +602,19 @@ class TestTelegramV701AcceptanceFixes(unittest.TestCase):
 
     def test_tg11_sequential_summaries_flag_missing_without_auto_sold_and_skip_partial_posts(self):
         import json
+        from domain.search_core import offer_availability_check
         conn = _make_memory_db()
         src = _seed_fourmobile(conn)
+        # Явная настройка источника для полных ежедневных сводок
+        src = SocialSourceRepository(conn).set_full_summary_enabled(src.id, True)
 
-        def _make_full_summary(post_id: str, published_at: str, ids: list) -> FetchedPost:
-            lines = [f"20.12.2026", "Б/У Устройства:"]
+        def _make_summary(post_id: str, published_at: str, ids: list, header: str = "Б/У Устройства:") -> FetchedPost:
+            lines = ["20.12.2026", header]
             links = {}
             for idx, pid in enumerate(ids):
                 lines.append("📱")
                 model_line_idx = len(lines)
-                lines.append(f"iPhone 13 128Gb")
+                lines.append("iPhone 13 128Gb")
                 links[model_line_idx] = str(pid)
                 lines.append("🔋")
                 lines.append(f"{80 + (idx % 10)}%-180.000₸(чёрный)")
@@ -628,20 +631,22 @@ class TestTelegramV701AcceptanceFixes(unittest.TestCase):
         base_ids = ["4047", "3570", "4111", "4129", "4201", "4202", "4203", "4204", "4205", "4206", "4207", "4208"]
         reduced_ids = ["4201", "4202", "4203", "4204", "4205", "4206", "4207", "4208", "4209", "4210", "4211"]
 
-        s4275 = _make_full_summary("4275", "2026-12-20T05:17:59+00:00", base_ids)
-        s4279 = _make_full_summary("4279", "2026-12-21T06:40:49+00:00", base_ids)
-        # Частичная публикация (3 товара) — НЕ должна помечать остальные как отсутствующие!
-        partial = _make_full_summary("4280", "2026-12-21T12:00:00+00:00", ["4201", "4202", "4203"])
-        s4281 = _make_full_summary("4281", "2026-12-22T07:23:43+00:00", reduced_ids)
-        s4284 = _make_full_summary("4284", "2026-12-23T06:55:19+00:00", reduced_ids)
+        s4275 = _make_summary("4275", "2026-12-20T05:17:59+00:00", base_ids)
+        s4279 = _make_summary("4279", "2026-12-21T06:40:49+00:00", base_ids)
+        # Частичная подборка с >= 10 ссылками, но заголовком «Новое поступление iPhone» — НЕ полный прайс!
+        partial_many = _make_summary(
+            "4280", "2026-12-21T12:00:00+00:00", reduced_ids, header="Новое поступление iPhone:"
+        )
+        s4281 = _make_summary("4281", "2026-12-22T07:23:43+00:00", reduced_ids)
+        s4284 = _make_summary("4284", "2026-12-23T06:55:19+00:00", reduced_ids)
 
-        with patch.object(TelegramChannelConnector, "fetch", return_value=[s4275, s4279, partial]):
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[s4275, s4279, partial_many]):
             social_ingest.ingest_source(src, conn=conn)
 
-        # После частичной публикации 4280 экземпляры 4047/3570/4111/4129 всё ещё confirmed (0 пропусков)
+        # Частичная подборка 4280 (даже с 11 ссылками!) НЕ изменила статус 4047/3570/4111/4129
         for pid in ("4047", "3570", "4111", "4129"):
             row = conn.execute(
-                "SELECT is_active, availability, raw_payload_json FROM offers WHERE url = ?",
+                "SELECT id, is_active, availability, raw_payload_json FROM offers WHERE url = ?",
                 (f"https://t.me/formobilekz/{pid}",),
             ).fetchone()
             meta = json.loads(row["raw_payload_json"])
@@ -651,15 +656,18 @@ class TestTelegramV701AcceptanceFixes(unittest.TestCase):
             self.assertEqual(meta.get("availability_check_status"), "confirmed")
 
         # После двух последовательных полных сводок без них (4281 и 4284):
-        # товары НЕ переводятся автоматически в OUT_OF_STOCK, но помечаются needs_verification!
+        # товары НЕ переводятся в OUT_OF_STOCK, история цен сохранена, покупателю показывается «Уточнить наличие»
         with patch.object(TelegramChannelConnector, "fetch", return_value=[s4281, s4284]):
             social_ingest.ingest_source(src, conn=conn)
 
+        saved_4047_id = None
         for pid in ("4047", "3570", "4111", "4129"):
             row = conn.execute(
-                "SELECT is_active, availability, raw_payload_json FROM offers WHERE url = ?",
+                "SELECT id, is_active, availability, raw_payload_json FROM offers WHERE url = ?",
                 (f"https://t.me/formobilekz/{pid}",),
             ).fetchone()
+            if pid == "4047":
+                saved_4047_id = row["id"]
             meta = json.loads(row["raw_payload_json"])
             self.assertEqual(row["is_active"], 1)
             self.assertEqual(row["availability"], Availability.IN_STOCK)
@@ -667,15 +675,81 @@ class TestTelegramV701AcceptanceFixes(unittest.TestCase):
             self.assertEqual(meta.get("missing_from_summary_post_ids"), ["4281", "4284"])
             self.assertEqual(meta.get("availability_check_status"), "needs_verification")
             self.assertTrue(meta.get("needs_availability_check"))
+            buyer_info = offer_availability_check(dict(row))
+            self.assertTrue(buyer_info["needs_availability_check"])
+            self.assertEqual(buyer_info["availability_label"], "Уточнить наличие")
 
-        # Присутствующий экземпляр 4201 остаётся confirmed
-        row_ok = conn.execute(
-            "SELECT raw_payload_json FROM offers WHERE url = ?",
-            ("https://t.me/formobilekz/4201",),
+        hist_before = conn.execute(
+            "SELECT COUNT(*) FROM offer_price_history WHERE offer_id = ?", (saved_4047_id,)
+        ).fetchone()[0]
+        self.assertGreaterEqual(hist_before, 1)
+
+        # Повторное появление 4047 в полной сводке 4286 восстанавливает подтверждённое наличие!
+        s4286 = _make_summary("4286", "2026-12-24T06:55:19+00:00", ["4047"] + reduced_ids)
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[s4286]):
+            social_ingest.ingest_source(src, conn=conn)
+
+        row_4047_back = conn.execute(
+            "SELECT id, is_active, availability, raw_payload_json FROM offers WHERE url = ?",
+            ("https://t.me/formobilekz/4047",),
         ).fetchone()
-        meta_ok = json.loads(row_ok["raw_payload_json"])
-        self.assertEqual(meta_ok.get("availability_check_status"), "confirmed")
-        self.assertEqual(meta_ok.get("missing_from_summaries_count"), 0)
+        self.assertEqual(row_4047_back["id"], saved_4047_id)
+        meta_back = json.loads(row_4047_back["raw_payload_json"])
+        self.assertEqual(meta_back.get("availability_check_status"), "confirmed")
+        self.assertEqual(meta_back.get("missing_from_summaries_count"), 0)
+        self.assertFalse(meta_back.get("needs_availability_check"))
+        buyer_back = offer_availability_check(dict(row_4047_back))
+        self.assertFalse(buyer_back["needs_availability_check"])
+        self.assertEqual(buyer_back["availability_label"], "")
+
+        # История цен сохранена
+        hist_after = conn.execute(
+            "SELECT COUNT(*) FROM offer_price_history WHERE offer_id = ?", (saved_4047_id,)
+        ).fetchone()[0]
+        self.assertGreaterEqual(hist_after, hist_before)
+
+    def test_tg11_disabled_source_full_summary_setting_never_flags_missing(self):
+        import json
+        conn = _make_memory_db()
+        # По умолчанию full_summary_enabled=False
+        src = _seed_fourmobile(conn)
+        self.assertFalse(src.full_summary_enabled)
+
+        def _make_summary(post_id: str, published_at: str, ids: list) -> FetchedPost:
+            lines = ["20.12.2026", "Б/У Устройства:"]
+            links = {}
+            for idx, pid in enumerate(ids):
+                lines.append("📱")
+                links[len(lines)] = str(pid)
+                lines.append("iPhone 13 128Gb")
+                lines.append("🔋")
+                lines.append(f"{80 + (idx % 10)}%-180.000₸(чёрный)")
+            return FetchedPost(
+                platform=SocialPlatform.TELEGRAM,
+                channel_handle="formobilekz",
+                post_id=post_id,
+                post_url=f"https://t.me/formobilekz/{post_id}",
+                text="\n".join(lines),
+                published_at=published_at,
+                inline_post_links=links,
+            )
+
+        base_ids = ["4047", "4201", "4202", "4203", "4204", "4205", "4206", "4207", "4208", "4209", "4210"]
+        reduced_ids = ["4201", "4202", "4203", "4204", "4205", "4206", "4207", "4208", "4209", "4210", "4211"]
+        with patch.object(TelegramChannelConnector, "fetch", return_value=[
+            _make_summary("4275", "2026-12-20T05:00:00+00:00", base_ids),
+            _make_summary("4281", "2026-12-22T07:00:00+00:00", reduced_ids),
+        ]):
+            social_ingest.ingest_source(src, conn=conn)
+
+        row = conn.execute(
+            "SELECT is_active, availability, raw_payload_json FROM offers WHERE url = ?",
+            ("https://t.me/formobilekz/4047",),
+        ).fetchone()
+        meta = json.loads(row["raw_payload_json"])
+        self.assertEqual(row["is_active"], 1)
+        self.assertEqual(meta.get("missing_from_summaries_count", 0), 0)
+        self.assertIsNone(meta.get("availability_check_status"))
 
     def test_tg12_service_emojis_stripped_from_normalized_titles(self):
         cases = [

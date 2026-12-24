@@ -466,7 +466,7 @@
           }
         </style>
         <summary class="tg-summary">
-          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.2)</span></span>
+          <span class="tg-summary-title">✈️ Telegram-каналы и разбор прайсов <span style="opacity:.65; font-weight:500;">(v7.0.3)</span></span>
           <span id="tgStatusBadge" class="tg-status-pill">Автосбор Telegram активен</span>
         </summary>
         <div class="tg-body">
@@ -3876,6 +3876,24 @@
           stateLabel = 'Успешно собран';
           stateCls = 'is-bat';
         }
+        const uncCount = Number(s.unconfirmed_offers_count || 0);
+        const uncList = Array.isArray(s.unconfirmed_offers) ? s.unconfirmed_offers : [];
+        const uncHtml = uncCount > 0 ? `
+          <details style="margin-top:6px; font-size:0.82rem;">
+            <summary style="cursor:pointer; font-weight:600; color:#b45309;">Уточнить наличие (${uncCount})</summary>
+            <div style="margin-top:5px; display:grid; gap:4px; max-height:180px; overflow:auto;">
+              ${uncList.map(u => `
+                <div style="display:flex; justify-content:space-between; gap:8px; padding:4px 8px; border-radius:6px; background:var(--bg); border:1px solid var(--border);">
+                  <span style="min-width:0; overflow-wrap:anywhere;">
+                    ${u.url ? `<a href="${_tgEsc(u.url)}" target="_blank" rel="noopener" style="color:inherit; text-decoration:underline;">${_tgEsc(u.title)}</a>` : _tgEsc(u.title)}
+                    <span class="tg-meta"> · пропущено сводок: ${Number(u.missing_count || 0)}</span>
+                  </span>
+                  <strong style="white-space:nowrap;">${Number(u.price || 0).toLocaleString('ru-RU')} ₸</strong>
+                </div>
+              `).join('')}
+            </div>
+          </details>
+        ` : '';
         return `
         <div class="tg-source-row">
           <div style="min-width:0; flex:1 1 220px;">
@@ -3885,13 +3903,17 @@
               <span class="tg-chip">${_tgEsc(s.city || 'Все города')}</span>
               <span class="tg-chip ${connCls}">${connLabel}</span>
               <span class="tg-chip ${stateCls}">${stateLabel}</span>
+              <span class="tg-chip ${s.full_summary_enabled ? 'is-bat' : 'is-off'}">${s.full_summary_enabled ? 'Полная сводка: вкл' : 'Полная сводка: выкл'}</span>
+              ${uncCount > 0 ? `<span class="tg-chip is-wait">Уточнить наличие: ${uncCount}</span>` : ''}
             </div>
             <div class="tg-meta" style="margin-top:4px;">
               Активных товаров: ${Number(s.active_offers || 0)}${s.last_fetch_at ? ` · последний сбор: ${_tgEsc(String(s.last_fetch_at).slice(0, 16))}` : ' · сбор ещё не запускался'}
             </div>
             ${s.last_error ? `<div style="color:#dc2626; font-size:0.84em; margin-top:2px;">${_tgEsc(s.last_error)}</div>` : ''}
+            ${uncHtml}
           </div>
           <div class="tg-source-actions">
+            <button type="button" class="btn-secondary" onclick="toggleTelegramFullSummary('${_tgEsc(s.id)}', ${s.full_summary_enabled ? 'false' : 'true'})">${s.full_summary_enabled ? 'Сводка: выкл' : 'Сводка: вкл'}</button>
             <button type="button" class="btn-secondary" onclick="runTelegramSourceFetch('${_tgEsc(s.id)}')">Собрать</button>
             <button type="button" class="btn-secondary" onclick="toggleTelegramSource('${_tgEsc(s.id)}', ${s.enabled ? 'false' : 'true'})">${s.enabled ? 'Отключить' : 'Включить'}</button>
           </div>
@@ -4017,6 +4039,13 @@
     await fetch('/api/v2/admin/telegram/sources/' + encodeURIComponent(id) + '/toggle', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ enabled: Boolean(enabled) }),
+    });
+    window.loadTelegramSourcesAdmin();
+  };
+  window.toggleTelegramFullSummary = async function(id, enabled) {
+    await fetch('/api/v2/admin/telegram/sources/' + encodeURIComponent(id) + '/full-summary', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ full_summary_enabled: Boolean(enabled) }),
     });
     window.loadTelegramSourcesAdmin();
   };

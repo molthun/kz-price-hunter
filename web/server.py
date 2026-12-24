@@ -3886,11 +3886,45 @@ async def admin_telegram_sources_handler(request):
         ).fetchall():
             offer_counts[r["channel_id"]] = int(r["cnt"] or 0)
 
+        # TG-11: количество и перечень неподтверждённых предложений («Уточнить наличие») по каналам
+        unconfirmed_by_ch = {}
+        for r in conn.execute(
+            """
+            SELECT o.id, o.channel_id, o.price, o.url, o.raw_payload_json, cp.title AS product_title
+            FROM offers o
+            LEFT JOIN canonical_products cp ON cp.id = o.product_id
+            WHERE o.is_active = 1
+              AND LOWER(COALESCE(o.availability, '')) != 'out_of_stock'
+              AND (
+                COALESCE(json_extract(o.raw_payload_json, '$.availability_check_status'), '') IN ('unconfirmed', 'needs_verification')
+                OR COALESCE(json_extract(o.raw_payload_json, '$.needs_availability_check'), 0) = 1
+              )
+            ORDER BY o.updated_at DESC
+            """
+        ).fetchall():
+            ch_id = r["channel_id"]
+            try:
+                rp = json.loads(r["raw_payload_json"] or "{}")
+            except Exception:
+                rp = {}
+            unconfirmed_by_ch.setdefault(ch_id, []).append({
+                "id": r["id"],
+                "title": rp.get("variant_title") or r["product_title"] or "Товар",
+                "price": float(r["price"] or 0),
+                "url": r["url"] or "",
+                "status": rp.get("availability_check_status") or "unconfirmed",
+                "missing_count": int(rp.get("missing_from_summaries_count") or 0),
+                "missing_post_ids": list(rp.get("missing_from_summary_post_ids") or []),
+            })
+
         enriched = []
         for s in tg_sources:
             d = s.to_dict()
             d["seller_name"] = seller_names.get(s.seller_id, s.seller_id or "—")
             d["active_offers"] = offer_counts.get(s.channel_id, 0)
+            unc_list = unconfirmed_by_ch.get(s.channel_id, [])
+            d["unconfirmed_offers_count"] = len(unc_list)
+            d["unconfirmed_offers"] = unc_list[:50]
             enriched.append(d)
         return {"sources": enriched, "sellers": sellers}
 
@@ -4014,6 +4048,28 @@ async def admin_telegram_source_city_handler(request):
         return updated.to_dict() if updated else None
 
     src = await asyncio.to_thread(_with_db, _set_city)
+    if not src:
+        return web.json_response({"ok": False, "error": "Источник не найден"}, status=404)
+    return web.json_response({"ok": True, "source": src})
+
+
+@routes.post("/api/v2/admin/telegram/sources/{source_id}/full-summary")
+@require_admin
+async def admin_telegram_source_full_summary_handler(request):
+    """TG-11: явная настройка источника — публикует ли канал полные ежедневные сводки наличия."""
+    sid = request.match_info["source_id"]
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    enabled = bool((body or {}).get("full_summary_enabled", False))
+
+    def _set_fs(conn):
+        from repositories.social_source_repo import SocialSourceRepository
+        updated = SocialSourceRepository(conn).set_full_summary_enabled(sid, enabled)
+        return updated.to_dict() if updated else None
+
+    src = await asyncio.to_thread(_with_db, _set_fs)
     if not src:
         return web.json_response({"ok": False, "error": "Источник не найден"}, status=404)
     return web.json_response({"ok": True, "source": src})

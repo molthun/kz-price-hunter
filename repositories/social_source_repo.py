@@ -20,8 +20,14 @@ class SocialSourceRepository(BaseRepository):
     def _ensure_city_column(self) -> None:
         rows = self.fetchall("PRAGMA table_info(social_sources)")
         cols = {(r["name"] if isinstance(r, dict) else r[1]) for r in rows}
+        altered = False
         if "city" not in cols:
             self.execute("ALTER TABLE social_sources ADD COLUMN city TEXT DEFAULT ''")
+            altered = True
+        if "full_summary_enabled" not in cols:
+            self.execute("ALTER TABLE social_sources ADD COLUMN full_summary_enabled INTEGER DEFAULT 0")
+            altered = True
+        if altered:
             self.commit()
 
     def save_source(self, source: SocialSource) -> SocialSource:
@@ -30,9 +36,9 @@ class SocialSourceRepository(BaseRepository):
         self.execute(
             """
             INSERT INTO social_sources (
-                id, platform, handle, url, seller_id, channel_id, city, enabled,
+                id, platform, handle, url, seller_id, channel_id, city, full_summary_enabled, enabled,
                 last_fetch_at, last_status, last_error, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 platform = excluded.platform,
                 handle = excluded.handle,
@@ -40,6 +46,7 @@ class SocialSourceRepository(BaseRepository):
                 seller_id = excluded.seller_id,
                 channel_id = excluded.channel_id,
                 city = CASE WHEN excluded.city != '' THEN excluded.city ELSE social_sources.city END,
+                full_summary_enabled = excluded.full_summary_enabled,
                 enabled = excluded.enabled,
                 last_fetch_at = excluded.last_fetch_at,
                 last_status = excluded.last_status,
@@ -54,6 +61,7 @@ class SocialSourceRepository(BaseRepository):
                 source.seller_id,
                 source.channel_id,
                 (source.city or "").strip(),
+                1 if source.full_summary_enabled else 0,
                 1 if source.enabled else 0,
                 source.last_fetch_at,
                 source.last_status,
@@ -68,7 +76,8 @@ class SocialSourceRepository(BaseRepository):
 
     def add_source(self, platform: str, handle: str, url: str = "",
                    seller_id: str = "", channel_id: str = "",
-                   enabled: bool = True, city: str = "") -> SocialSource:
+                   enabled: bool = True, city: str = "",
+                   full_summary_enabled: bool = False) -> SocialSource:
         """Добавляет или обновляет источник по паре (platform, handle)."""
         normalized = normalize_handle(platform, handle)
         source = SocialSource(
@@ -79,9 +88,23 @@ class SocialSourceRepository(BaseRepository):
             seller_id=seller_id,
             channel_id=channel_id,
             city=(city or "").strip(),
+            full_summary_enabled=bool(full_summary_enabled),
             enabled=enabled,
         )
         return self.save_source(source)
+
+    def set_full_summary_enabled(self, source_id_value: str, enabled: bool) -> Optional[SocialSource]:
+        self._ensure_city_column()
+        source = self.get_by_id(source_id_value)
+        if source is None:
+            return None
+        self.execute(
+            "UPDATE social_sources SET full_summary_enabled = ?, updated_at = ? WHERE id = ?",
+            (1 if enabled else 0, utc_now_iso(), source_id_value),
+        )
+        self.commit()
+        source.full_summary_enabled = bool(enabled)
+        return source
 
     def set_city(self, source_id_value: str, city: str) -> Optional[SocialSource]:
         self._ensure_city_column()

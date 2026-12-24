@@ -321,6 +321,7 @@ CREATE TABLE IF NOT EXISTS social_sources (
     seller_id TEXT DEFAULT '',
     channel_id TEXT DEFAULT '',
     city TEXT DEFAULT '',
+    full_summary_enabled INTEGER DEFAULT 0,
     enabled INTEGER DEFAULT 1,
     last_fetch_at TEXT,
     last_status TEXT DEFAULT 'PENDING',
